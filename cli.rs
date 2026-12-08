@@ -1,0 +1,561 @@
+//! Subcomandos não interativos (port de `internal/cli`).
+
+use std::collections::HashMap;
+
+use crate::eq::{band_label, find_preset, match_preset, EQ_PRESETS};
+use crate::g733::Headset;
+use crate::hidpp::{Error, Result};
+use crate::lights::{parse_color, Effect, Light, Rgb, Zone, NAMED_COLORS};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn usage() -> String {
+    let colors: Vec<&str> = NAMED_COLORS.iter().map(|c| c.1).collect();
+    format!(
+        "g733 — controle do Logitech G733 via HID++ (sem G HUB)
+
+USO
+  g733 status                  resumo: bateria, luzes, EQ, sidetone
+  g733 info                    firmware, features HID++, zonas e bandas
+  g733 battery                 bateria (%, mV, carregando)
+
+  g733 lights                  estado atual das zonas
+  g733 lights off              apaga
+  g733 lights static <cor>     cor fixa         [--brightness 0-100]
+  g733 lights breathe <cor>    respirar         [--period ms] [--brightness 0-100]
+  g733 lights cycle            ciclo de cores   [--period ms] [--brightness 0-100]
+      opções: --zone logo|faixas|todas   --temp (não grava na flash)
+      cor: RRGGBB, #RGB ou nome ({colors})
+
+  g733 sidetone [0-100]        lê ou define o retorno do microfone
+  g733 eq                      mostra as bandas
+  g733 eq presets              lista presets
+  g733 eq preset <nome>        aplica preset (um trecho basta: \"graves\")
+  g733 eq set <g1,g2,...>      ganhos em dB, um por banda
+  g733 eq flat                 zera tudo
+  g733 autooff [minutos]       lê ou define o auto-desligar (0 = nunca)
+
+  g733 raw <feature> <fn> [bytes...]
+                               chamada HID++ crua, ex.: g733 raw 1f20 0
+  g733 swcontrol-test           testa SetSWControl/GetSWControl na mesma conexão\n  g733 swcontrol-test-onebyte    testa o formato de um byte de SetSWControl\n  g733 voice <comando>         Blue VO!CE (run, devices, presets, set...)\n  g733 watch                   restaura a iluminação definida ao reconectar\n  g733 install                 inicia o watch com o Windows (e já agora)\n  g733 uninstall               remove da inicialização\n  g733 watch stop              encerra o watch que estiver rodando\n  g733 version
+
+MOUSE G703
+{mouse}
+Os comandos também aceitam os nomes em inglês (lights, battery...) e em
+português (luzes, bateria...).
+",
+        colors = colors.join(", "),
+        mouse = crate::mouse_cli::USAGE
+    )
+}
+
+/// Executa um subcomando e devolve o código de saída do processo.
+pub fn run(args: Vec<String>) -> i32 {
+    let Some(first) = args.first() else {
+        print!("{}", usage());
+        return 0;
+    };
+    let cmd = first.to_lowercase();
+    let rest = &args[1..];
+    match cmd.as_str() {
+        "-h" | "--help" | "help" | "ajuda" => {
+            print!("{}", usage());
+            return 0;
+        }
+        "-v" | "--version" | "version" | "versao" | "versão" => {
+            println!("g733 {VERSION}");
+            return 0;
+        }
+        // O monitor não exige que o headset esteja conectado para iniciar.
+        "voice" | "voz" => return crate::voice::run(rest),
+        "watch" | "vigiar" => return crate::watch::run(rest),
+        "mouse" | "g703" => return crate::mouse_cli::run(rest),
+        "install" | "instalar" => return finish(crate::watch::install(rest.iter().any(|a| a == "--no-start"))),
+        "uninstall" | "desinstalar" => return finish(crate::watch::uninstall()),
+        _ => {}
+    }
+
+    let command: fn(&Headset, &Args) -> Result<()> = match cmd.as_str() {
+        "status" => status,
+        "info" => info,
+        "battery" | "bateria" => battery,
+        "lights" | "luzes" | "luz" => lights,
+        "sidetone" => sidetone,
+        "eq" => eq,
+        "autooff" | "auto-off" => auto_off,
+        "raw" => raw,
+        "swcontrol-test" => sw_control_test,
+        "swcontrol-test-onebyte" => sw_control_test_onebyte,
+        _ => {
+            eprintln!("g733: comando desconhecido {cmd:?} (veja g733 help)");
+            return 2;
+        }
+    };
+
+    let h = match Headset::open() {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("g733: dongle não encontrado: {}", explain(&e));
+            return 1;
+        }
+    };
+    match command(&h, &Args::parse(rest)) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("g733: {}", explain(&e));
+            1
+        }
+    }
+}
+
+fn finish(r: Result<()>) -> i32 {
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("g733: {e}");
+            1
+        }
+    }
+}
+
+fn explain(e: &Error) -> String {
+    match e {
+        Error::Timeout => "o fone não respondeu — está ligado e pareado com o dongle?".into(),
+        Error::NotFound => {
+            "receptor LIGHTSPEED do G733 não encontrado — conecte o dongle USB e confira se o \
+             G HUB não está segurando o dispositivo"
+                .into()
+        }
+        other => other.to_string(),
+    }
+}
+
+// --- argumentos -----------------------------------------------------------------
+
+/// Separa posicionais de `--flags` (as flags podem aparecer em qualquer lugar).
+struct Args {
+    pos: Vec<String>,
+    flags: HashMap<String, String>,
+}
+
+impl Args {
+    fn parse(input: &[String]) -> Args {
+        let mut a = Args { pos: Vec::new(), flags: HashMap::new() };
+        let mut i = 0;
+        while i < input.len() {
+            let s = &input[i];
+            i += 1;
+            let Some(k) = s.strip_prefix("--") else {
+                a.pos.push(s.clone());
+                continue;
+            };
+            if let Some((key, val)) = k.split_once('=') {
+                a.flags.insert(key.to_string(), val.to_string());
+                continue;
+            }
+            // --temp é booleana e não consome o próximo argumento.
+            if k != "temp" && i < input.len() && !input[i].starts_with("--") {
+                a.flags.insert(k.to_string(), input[i].clone());
+                i += 1;
+                continue;
+            }
+            a.flags.insert(k.to_string(), "true".into());
+        }
+        a
+    }
+
+    fn int_flag(&self, name: &str, default: i32) -> Result<i32> {
+        match self.flags.get(name) {
+            None => Ok(default),
+            Some(v) => v
+                .parse::<i32>()
+                .map_err(|_| Error::msg(format!("--{name} deve ser um número, recebeu {v:?}"))),
+        }
+    }
+}
+
+// --- comandos -------------------------------------------------------------------
+
+fn battery_text(b: &crate::g733::Battery) -> String {
+    let state = if !b.active {
+        "fone inativo"
+    } else if b.charging {
+        "carregando"
+    } else {
+        "descarregando"
+    };
+    format!("{}% (estimado)  {} mV  {}", b.percent, b.millivolts, state)
+}
+
+fn battery(h: &Headset, _: &Args) -> Result<()> {
+    println!("{}", battery_text(&h.battery()?));
+    Ok(())
+}
+
+fn preset_name(gains: &[i32]) -> String {
+    match match_preset(gains) {
+        Some(i) => EQ_PRESETS[i].name.to_string(),
+        None => "Personalizado".into(),
+    }
+}
+
+fn auto_off_text(min: i32) -> String {
+    if min == 0 {
+        "nunca".into()
+    } else {
+        format!("{min} min")
+    }
+}
+
+fn status(h: &Headset, _: &Args) -> Result<()> {
+    h.ping()?;
+    println!("{}", h.name().unwrap_or_default());
+    let row = |k: &str, v: String| println!("  {k:<16} {v}");
+    if let Ok(b) = h.battery() {
+        row("Bateria", battery_text(&b));
+    }
+    if let Ok(zones) = h.zones() {
+        let parts: Vec<String> = zones
+            .iter()
+            .map(|z| {
+                let desc = h.light(z.index).map(|l| l.to_string()).unwrap_or_else(|_| "?".into());
+                format!("{}: {}", z.name(), desc)
+            })
+            .collect();
+        row("Luzes", parts.join("  ·  "));
+    }
+    if let Ok(gains) = h.eq() {
+        row("Equalizador", format!("{}  {:?}", preset_name(&gains), gains));
+    }
+    if let Ok(v) = h.sidetone() {
+        row("Sidetone", format!("{v}%"));
+    }
+    if let Ok(v) = h.auto_off() {
+        row("Auto-desligar", auto_off_text(v));
+    }
+    Ok(())
+}
+
+fn info(h: &Headset, _: &Args) -> Result<()> {
+    h.ping()?;
+    println!("{}  (046d:{:04x})", h.name().unwrap_or_default(), h.product_id);
+    if let Ok(fw) = h.firmware() {
+        for f in fw {
+            println!("  {f}");
+        }
+    }
+    println!("\nFeatures HID++");
+    let (features, err) = h.features();
+    for f in &features {
+        println!("  #{:<2} 0x{:04x} v{:<2} {}", f.index, f.id, f.version, f.name);
+    }
+    if let Some(e) = err {
+        return Err(e);
+    }
+    if let Ok(zones) = h.zones() {
+        println!("\nZonas de LED");
+        for z in &zones {
+            let effs: Vec<String> = z.effects.iter().map(|e| e.to_string()).collect();
+            println!("  {} {:<7} loc 0x{:04x}  efeitos: {}", z.index, z.name(), z.location, effs.join(", "));
+        }
+    }
+    if let Ok(eqi) = h.eq_info() {
+        let bands: Vec<String> = eqi.bands.iter().map(|b| band_label(*b)).collect();
+        println!(
+            "\nEqualizador  {} bandas ({} Hz), {:+} a {:+} dB",
+            eqi.bands.len(),
+            bands.join(" "),
+            eqi.min,
+            eqi.max
+        );
+    }
+    Ok(())
+}
+
+fn lights(h: &Headset, a: &Args) -> Result<()> {
+    let zones = h.zones()?;
+    let Some(effect_name) = a.pos.first() else {
+        for z in &zones {
+            match h.light(z.index) {
+                Ok(l) => println!("{:<7} {}", z.name(), l),
+                Err(e) => println!("{:<7} ? ({})", z.name(), e),
+            }
+        }
+        return Ok(());
+    };
+
+    let effect = match effect_name.to_lowercase().as_str() {
+        "off" | "desligar" | "apagar" => Effect::OFF,
+        "static" | "fixa" | "cor" | "on" | "solid" => Effect::STATIC,
+        "breathe" | "respirar" => Effect::BREATHE,
+        "cycle" | "ciclo" | "rainbow" => Effect::CYCLE,
+        _ => {
+            return Err(Error::msg(format!(
+                "efeito desconhecido {effect_name:?} (off, static, breathe, cycle)"
+            )))
+        }
+    };
+    let mut l = Light::new(effect);
+    if effect.uses_color() {
+        l.color = Rgb { r: 0x00, g: 0xB6, b: 0xFF };
+        if let Some(c) = a.pos.get(1) {
+            l.color = parse_color(c)?;
+        }
+    }
+    l.brightness = a.int_flag("brightness", 100)?;
+    if !(0..=100).contains(&l.brightness) {
+        return Err(Error::msg(format!("--brightness deve ficar entre 0 e 100, recebeu {}", l.brightness)));
+    }
+    l.period_ms = a.int_flag("period", effect.default_period())?;
+
+    let targets = pick_zones(&zones, a.flags.get("zone").map(String::as_str).unwrap_or(""))?;
+    let persist = !a.flags.contains_key("temp");
+    let mut applied = 0;
+    for z in &targets {
+        if !z.supports(effect) {
+            println!("{:<7} não suporta {}, ignorando", z.name(), effect.label());
+            continue;
+        }
+        h.set_light(z.index, &l, persist).map_err(|e| Error::msg(format!("{}: {e}", z.name())))?;
+        applied += 1;
+        println!("{:<7} {}", z.name(), l);
+    }
+    if applied == 0 {
+        return Err(Error::msg("nenhuma zona foi alterada"));
+    }
+    if persist {
+        println!("(gravado na memória do fone)");
+    } else {
+        println!("(temporário: volta ao normal quando o fone desligar)");
+    }
+    Ok(())
+}
+
+/// Resolve --zone em português ou inglês (logo, strips/faixas, all/todas) ou
+/// pelo índice.
+fn pick_zones(zones: &[Zone], sel: &str) -> Result<Vec<Zone>> {
+    let mut sel = sel.trim().to_lowercase();
+    match sel.as_str() {
+        "" | "all" | "todas" | "ambas" | "both" => return Ok(zones.to_vec()),
+        "faixas" | "faixa" | "strip" | "primary" => sel = "strips".into(),
+        _ => {}
+    }
+    zones
+        .iter()
+        .find(|z| z.id() == sel || z.index.to_string() == sel)
+        .map(|z| vec![z.clone()])
+        .ok_or_else(|| Error::msg(format!("a zona {sel:?} não existe (logo, faixas, todas)")))
+}
+
+fn sidetone(h: &Headset, a: &Args) -> Result<()> {
+    let Some(arg) = a.pos.first() else {
+        println!("{}%", h.sidetone()?);
+        return Ok(());
+    };
+    let v = arg
+        .trim_end_matches('%')
+        .parse::<i32>()
+        .ok()
+        .filter(|v| (0..=100).contains(v))
+        .ok_or_else(|| Error::msg(format!("sidetone deve ficar entre 0 e 100, recebeu {arg:?}")))?;
+    h.set_sidetone(v)?;
+    println!("sidetone {v}%");
+    Ok(())
+}
+
+fn eq(h: &Headset, a: &Args) -> Result<()> {
+    let info = h.eq_info()?;
+    let sub = a.pos.first().map(|s| s.to_lowercase()).unwrap_or_default();
+    let gains: Vec<i32> = match sub.as_str() {
+        "" => {
+            print_eq(&info.bands, &h.eq()?);
+            return Ok(());
+        }
+        "presets" => {
+            for p in EQ_PRESETS.iter() {
+                println!("  {:<20} {:?}", p.name, p.gains(info.bands.len()));
+            }
+            return Ok(());
+        }
+        "flat" | "reset" | "plano" => vec![0; info.bands.len()],
+        "preset" => {
+            let name = a.pos[1..].join(" ");
+            if name.is_empty() {
+                return Err(Error::msg("informe o preset (g733 eq presets)"));
+            }
+            match find_preset(&name) {
+                Some(p) => p.gains(info.bands.len()),
+                None => return Err(Error::msg(format!("o preset {name:?} não existe (g733 eq presets)"))),
+            }
+        }
+        "set" => {
+            let raw = a.pos[1..].join(",");
+            let mut gains = Vec::new();
+            for f in raw.split([',', ' ']).filter(|s| !s.is_empty()) {
+                gains.push(f.parse::<i32>().map_err(|_| Error::msg(format!("ganho inválido {f:?}")))?);
+            }
+            if gains.len() != info.bands.len() {
+                return Err(Error::msg(format!(
+                    "são necessários {} ganhos (um por banda), recebeu {}",
+                    info.bands.len(),
+                    gains.len()
+                )));
+            }
+            if let Some(g) = gains.iter().find(|g| **g < info.min || **g > info.max) {
+                return Err(Error::msg(format!("ganho {g} fora de {:+}..{:+} dB", info.min, info.max)));
+            }
+            gains
+        }
+        other => return Err(Error::msg(format!("subcomando de eq desconhecido {other:?}"))),
+    };
+    h.set_eq(&gains)?;
+    print_eq(&info.bands, &gains);
+    Ok(())
+}
+
+fn print_eq(bands: &[i32], gains: &[i32]) {
+    println!("Preset: {}", preset_name(gains));
+    for (i, hz) in bands.iter().enumerate() {
+        let g = gains.get(i).copied().unwrap_or(0);
+        let pos = "█".repeat(g.max(0) as usize);
+        let neg = "█".repeat((-g).max(0) as usize);
+        println!("  {:>6} Hz  {:+3} dB  {:>12}|{:<12}", band_label(*hz), g, neg, pos);
+    }
+}
+
+fn auto_off(h: &Headset, a: &Args) -> Result<()> {
+    let Some(arg) = a.pos.first() else {
+        println!("{}", auto_off_text(h.auto_off()?));
+        return Ok(());
+    };
+    let v = arg
+        .parse::<i32>()
+        .ok()
+        .filter(|v| (0..=255).contains(v))
+        .ok_or_else(|| Error::msg(format!("minutos deve ficar entre 0 e 255, recebeu {arg:?}")))?;
+    h.set_auto_off(v)?;
+    println!("auto-desligar: {}", auto_off_text(v));
+    Ok(())
+}
+
+fn raw(h: &Headset, a: &Args) -> Result<()> {
+    if a.pos.len() < 2 {
+        return Err(Error::msg("uso: g733 raw <feature-hex> <função> [bytes hex...]"));
+    }
+    let hex = |s: &str| s.trim_start_matches("0x").to_string();
+    let fid = u16::from_str_radix(&hex(&a.pos[0]), 16)
+        .map_err(|_| Error::msg(format!("feature inválida {:?}", a.pos[0])))?;
+    let func = u8::from_str_radix(&hex(&a.pos[1]), 16)
+        .ok()
+        .filter(|f| *f <= 0x0F)
+        .ok_or_else(|| Error::msg(format!("função inválida {:?} (0-f)", a.pos[1])))?;
+    let mut params = Vec::new();
+    for p in &a.pos[2..] {
+        params.push(u8::from_str_radix(&hex(p), 16).map_err(|_| Error::msg(format!("byte inválido {p:?}")))?);
+    }
+    let r = h.raw(fid, func, &params)?;
+    let text: Vec<String> = r.iter().map(|b| format!("{b:02x}")).collect();
+    println!("{}", text.join(" "));
+    Ok(())
+}
+
+/// Confere SetSWControl e GetSWControl sem encerrar a conexão HID entre as chamadas.
+/// Se o controle por software for assumido, libera-o de volta ao firmware ao final.
+fn sw_control_test(h: &Headset, _: &Args) -> Result<()> {
+    const LED_FEATURE: u16 = 0x8070;
+
+    let before = h.raw(LED_FEATURE, 7, &[])?;
+    println!("GetSWControl antes: {:02x} {:02x}", before[0], before[1]);
+
+    let set_reply = h.raw(LED_FEATURE, 8, &[0x01, 0x01])?;
+    println!("Resposta SetSWControl: {:02x} {:02x}", set_reply[0], set_reply[1]);
+
+    let after = h.raw(LED_FEATURE, 7, &[])?;
+    println!("GetSWControl depois (mesma conexão): {:02x} {:02x}", after[0], after[1]);
+
+    if after[0] != 0 {
+        let release_reply = h.raw(LED_FEATURE, 8, &[0x00, 0x00])?;
+        println!("Resposta ao devolver controle ao firmware: {:02x} {:02x}", release_reply[0], release_reply[1]);
+        let released = h.raw(LED_FEATURE, 7, &[])?;
+        println!("GetSWControl após liberação: {:02x} {:02x}", released[0], released[1]);
+    } else {
+        println!("O controle por software não foi confirmado; nenhuma liberação adicional foi enviada.");
+    }
+    Ok(())
+}
+
+
+/// Testa o formato de um único byte usado pelo Solaar para 0x8070 LEDControl.
+/// Se o headset assumir controle de software, devolve imediatamente ao firmware.
+fn sw_control_test_onebyte(h: &Headset, _: &Args) -> Result<()> {
+    const LED_FEATURE: u16 = 0x8070;
+
+    let before = h.raw(LED_FEATURE, 7, &[])?;
+    println!("GetSWControl antes: {:02x} {:02x}", before[0], before[1]);
+
+    let set_reply = h.raw(LED_FEATURE, 8, &[0x01])?;
+    println!("Resposta SetSWControl (um byte): {:02x} {:02x}", set_reply[0], set_reply[1]);
+
+    let after = h.raw(LED_FEATURE, 7, &[])?;
+    println!("GetSWControl depois (mesma conexão): {:02x} {:02x}", after[0], after[1]);
+
+    if after[0] != 0 {
+        let release_reply = h.raw(LED_FEATURE, 8, &[0x00])?;
+        println!("Resposta ao devolver controle ao firmware: {:02x} {:02x}", release_reply[0], release_reply[1]);
+        let released = h.raw(LED_FEATURE, 7, &[])?;
+        println!("GetSWControl após liberação: {:02x} {:02x}", released[0], released[1]);
+    } else {
+        println!("Formato de um byte também não ativou o controle; nenhum segundo comando foi enviado.");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lights::test_zone;
+
+    fn args(v: &[&str]) -> Args {
+        Args::parse(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn flags_anywhere_and_forms() {
+        let a = args(&["static", "--brightness", "40", "red", "--zone=logo", "--temp"]);
+        assert_eq!(a.pos, vec!["static", "red"]);
+        assert_eq!(a.flags["brightness"], "40");
+        assert_eq!(a.flags["zone"], "logo");
+        assert!(a.flags.contains_key("temp"));
+    }
+
+    #[test]
+    fn temp_does_not_eat_next_positional() {
+        let a = args(&["--temp", "static", "red"]);
+        assert_eq!(a.pos, vec!["static", "red"]);
+        assert!(a.flags.contains_key("temp"));
+    }
+
+    #[test]
+    fn negative_numbers_stay_positional() {
+        let a = args(&["set", "-3,2,1"]);
+        assert_eq!(a.pos, vec!["set", "-3,2,1"]);
+    }
+
+    #[test]
+    fn int_flag_validates() {
+        let a = args(&["--period", "abc"]);
+        assert!(a.int_flag("period", 1).is_err());
+        assert_eq!(a.int_flag("missing", 7).unwrap(), 7);
+    }
+
+    #[test]
+    fn zone_selection() {
+        let zones = vec![test_zone(0, 1), test_zone(1, 2)];
+        assert_eq!(pick_zones(&zones, "").unwrap().len(), 2);
+        assert_eq!(pick_zones(&zones, "todas").unwrap().len(), 2);
+        assert_eq!(pick_zones(&zones, "logo").unwrap()[0].index, 1);
+        assert_eq!(pick_zones(&zones, "faixas").unwrap()[0].index, 0);
+        assert_eq!(pick_zones(&zones, "1").unwrap()[0].index, 1);
+        assert!(pick_zones(&zones, "nada").is_err());
+    }
+}

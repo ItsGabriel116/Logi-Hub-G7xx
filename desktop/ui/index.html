@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G733 Control</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="mode-home dev-headset">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+    <symbol id="i-fx" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-eq" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-headset" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></symbol>
+      <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7M6 10h12"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4M3.3 17a10 10 0 1 1 17.4 0"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+
+<!-- ===== Barra lateral (só aparece dentro de um dispositivo) ===== -->
+<aside class="sidebar side-headset">
+  <button class="back" data-go="home"><svg class="ic"><use href="#i-back"/></svg>Todos os dispositivos</button>
+
+  <div class="dev">
+    <div class="avatar"><svg class="ic"><use href="#i-headset"/></svg></div>
+    <div><strong>G733</strong><small id="dev-sub">Blue VO!CE</small></div>
+    <i id="dot" class="dot"></i>
+  </div>
+
+  <nav>
+    <button data-page="voice"><svg class="ic"><use href="#i-mic"/></svg>Voz</button>
+    <button data-page="effects"><svg class="ic"><use href="#i-fx"/></svg>Efeitos</button>
+    <button data-page="microphone"><svg class="ic"><use href="#i-music"/></svg>Microfone</button>
+    <button data-page="presets"><svg class="ic"><use href="#i-list"/></svg>Meus presets</button>
+    <div class="nav-label">Headset</div>
+    <button data-page="equalizer"><svg class="ic"><use href="#i-eq"/></svg>Equalizador</button>
+    <button data-page="lights"><svg class="ic"><use href="#i-sun"/></svg>Iluminação</button>
+    <button data-page="headset"><svg class="ic"><use href="#i-headset"/></svg>Headset</button>
+  </nav>
+
+  <div class="audio">
+    <small>Microfone virtual</small>
+    <div class="audio-title"><h2 id="audio-state">Parado</h2><span id="audio-chip" class="chip" hidden>Executando</span></div>
+    <p id="audio-desc">Inicie o processamento para enviar o Blue VO!CE ao VB-CABLE.</p>
+    <div class="monitor-option">
+      <span><strong>Monitorar minha voz</strong><small>Ouvir no G733 o áudio já processado</small></span>
+      <label class="switch"><input type="checkbox" id="monitor-enabled"><i></i></label>
+    </div>
+    <div class="monitor-option autostart-option">
+      <span><strong>Iniciar com o Windows</strong><small>Microfone virtual pronto sem abrir o app</small></span>
+      <label class="switch"><input type="checkbox" id="autostart-enabled"><i></i></label>
+    </div>
+    <button id="audio-toggle" class="primary">Iniciar áudio</button>
+  </div>
+</aside>
+
+<!-- ===== Barra lateral do mouse ===== -->
+<aside class="sidebar side-mouse">
+  <button class="back" data-go="home"><svg class="ic"><use href="#i-back"/></svg>Todos os dispositivos</button>
+  <div class="dev">
+    <div class="avatar"><svg class="ic"><use href="#i-mouse"/></svg></div>
+    <div><strong>G703</strong><small id="mouse-dev-sub">Mouse</small></div>
+    <i id="mouse-dot" class="dot"></i>
+  </div>
+  <nav>
+    <button data-page="mouse-sens"><svg class="ic"><use href="#i-gauge"/></svg>Sensibilidade</button>
+    <button data-page="mouse-light"><svg class="ic"><use href="#i-sun"/></svg>Iluminação</button>
+  </nav>
+  <div class="profile-card">
+    <small>Perfil ativo</small>
+    <h2 id="mouse-profile">—</h2>
+    <p id="mouse-profile-sub">Memória do mouse</p>
+    <div class="monitor-option">
+      <span><strong>Avisar troca de DPI</strong><small>Notificação do Windows ao mudar o DPI</small></span>
+      <label class="switch"><input type="checkbox" id="mouse-watch"><i></i></label>
+    </div>
+    <div class="monitor-option autostart-option">
+      <span><strong>Iniciar com o Windows</strong><small>Aviso de DPI sem abrir o app</small></span>
+      <label class="switch"><input type="checkbox" id="mouse-autostart"><i></i></label>
+    </div>
+    <button id="mouse-toast" class="secondary" style="width:100%;margin-top:4px">Testar aviso</button>
+  </div>
+</aside>
+
+<main>
+
+<!-- ===== Dispositivos ===== -->
+<section id="home" class="page active">
+  <div class="head">
+    <div><h1>Dispositivos</h1><p>Seus equipamentos Logitech G conectados. Escolha um para configurar.</p></div>
+    <div class="head-actions">
+      <button id="refresh" class="secondary"><svg class="ic"><use href="#i-refresh"/></svg>Atualizar</button>
+      <button class="secondary" data-go="settings">Configurações</button>
+    </div>
+  </div>
+  <div class="device-grid">
+    <button class="device-card" data-go="voice">
+      <svg class="headset-art" viewBox="0 0 120 110" aria-hidden="true">
+        <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6577"/><stop offset="1" stop-color="#2a303b"/></linearGradient></defs>
+        <path d="M18 62C18 30 36 12 60 12s42 18 42 50" fill="none" stroke="url(#g1)" stroke-width="7" stroke-linecap="round"/>
+        <rect x="9" y="52" width="24" height="40" rx="11" fill="url(#g1)"/>
+        <rect x="87" y="52" width="24" height="40" rx="11" fill="url(#g1)"/>
+        <rect x="13" y="58" width="9" height="28" rx="4.5" fill="#12151b" opacity=".55"/>
+        <rect x="98" y="58" width="9" height="28" rx="4.5" fill="#12151b" opacity=".55"/>
+        <path d="M18 90c0 12 10 14 24 14" fill="none" stroke="#3d4452" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="46" cy="104" r="4.5" fill="#4a5262"/>
+      </svg>
+      <strong>G733 LIGHTSPEED</strong>
+      <span class="kind">Headset</span>
+      <span class="state" id="hero-status">Verificando conexão…</span>
+    </button>
+    <button class="device-card" data-go="mouse-sens">
+      <svg class="headset-art" viewBox="0 0 120 110" aria-hidden="true">
+        <path d="M60 8c-20 0-32 14-32 34v30c0 20 12 32 32 32s32-12 32-32V42C92 22 80 8 60 8Z" fill="url(#g1)"/>
+        <path d="M60 8v38M28 46h64" stroke="#12151b" stroke-width="3" opacity=".55" fill="none"/>
+        <rect x="55" y="20" width="10" height="18" rx="5" fill="#4a5262"/>
+      </svg>
+      <strong>G703 LIGHTSPEED</strong>
+      <span class="kind">Mouse</span>
+      <span class="state" id="mouse-status">Verificando conexão…</span>
+    </button>
+  </div>
+</section>
+
+<!-- ===== Configurações do aplicativo ===== -->
+<section id="settings" class="page">
+  <div class="head">
+    <div><h1>Configurações</h1><p>Informações e preferências do aplicativo.</p></div>
+    <div class="head-actions"><button class="secondary" data-go="home"><svg class="ic"><use href="#i-back"/></svg>Voltar</button></div>
+  </div>
+  <div class="card">
+    <div class="card-h">
+      <div><h3>Minimizar para a bandeja</h3><p class="desc">Ao fechar ou minimizar a janela, o G733 Control continua rodando perto do relógio. Clique no ícone para reabrir; o menu do ícone tem “Sair”.</p></div>
+      <label class="switch"><input type="checkbox" id="tray-enabled"><i></i></label>
+    </div>
+  </div>
+  <div class="card"><div class="row"><span>Versão da interface</span><b>0.1.0 · Preview</b></div><div class="row"><span>Backend</span><b>Rust + CLI G733</b></div></div>
+  <div class="notice"><b>Dependência do Blue VO!CE</b><p>A DLL original da Logitech não é incluída no projeto. Ela precisa estar disponível localmente.</p></div>
+</section>
+
+<!-- ===== Mouse: sensibilidade ===== -->
+<section id="mouse-sens" class="page">
+  <div class="head">
+    <div><h1>Sensibilidade</h1><p id="mouse-sub">Níveis de DPI e a frequência com que o mouse reporta ao computador.</p></div>
+    <div class="head-actions"><button id="mouse-refresh" class="secondary"><svg class="ic"><use href="#i-refresh"/></svg>Atualizar</button></div>
+  </div>
+  <div class="card">
+    <h3>DPI agora</h3>
+    <p class="desc">Muda a sensibilidade ao vivo, sem gravar. Ao trocar de nível pelo botão do mouse, volta ao DPI do nível.</p>
+    <div class="slider-row"><span>DPI atual</span><input type="range" id="mouse-dpi" min="100" max="25600" step="50" value="800"><output>800</output></div>
+  </div>
+  <div class="card">
+    <h3>Níveis de DPI</h3>
+    <p class="desc">Alterne entre eles com o botão de DPI. O padrão é onde o mouse começa; o nível shift vale enquanto você segura o botão DPI Shift. Estes valores ficam gravados no mouse.</p>
+    <div id="level-rows"></div>
+  </div>
+  <div class="card">
+    <h3>DPI shift</h3>
+    <p class="desc">Nível usado enquanto o botão DPI Shift está pressionado.</p>
+    <div class="row"><span>Nível shift</span><select id="mouse-shift"></select></div>
+  </div>
+  <div class="save-bar">
+    <small id="levels-note"></small>
+    <button id="levels-discard" class="secondary">Descartar</button>
+    <button id="levels-save" class="primary">Salvar no mouse</button>
+  </div>
+  <div class="card">
+    <h3>Taxa de relatório</h3>
+    <p class="desc">Mais alta fica mais suave e usa um pouco mais de CPU e bateria.</p>
+    <div class="row"><span>Relatórios por segundo</span><select id="mouse-rate"></select></div>
+    <div class="row"><span>Bateria</span><b id="mouse-battery">—</b></div>
+    <div class="row"><span>Conexão</span><b id="mouse-conn">—</b></div>
+  </div>
+  <h3 class="sub">Diagnóstico</h3>
+  <pre id="mouse-diagnostic">Aguardando leitura...</pre>
+</section>
+
+<!-- ===== Mouse: iluminação ===== -->
+<section id="mouse-light" class="page">
+  <div class="head">
+    <div><h1>Iluminação</h1><p>Efeitos gravados no perfil, então rodam sem o computador. Cada mudança é gravada na memória do mouse.</p></div>
+    <div class="head-actions"><button id="mouse-led-off" class="secondary">Desligar todos os LEDs</button></div>
+  </div>
+  <div id="zone-cards"></div>
+</section>
+
+<!-- ===== Voz ===== -->
+<section id="voice" class="page">
+  <div class="head"><div><h1>Voz</h1><p>Logitech Blue VO!CE, aplicado ao seu microfone em tempo real.</p></div></div>
+  <div class="hero-card">
+    <div><small>Blue VO!CE</small><h2 id="voice-state">Carregando…</h2><p id="voice-preset">Lendo configuração atual.</p></div>
+    <label class="switch"><input type="checkbox" id="voice-enabled"><i></i></label>
+  </div>
+  <h3 class="sub">Presets</h3>
+  <div id="voice-presets" class="preset-grid"></div>
+</section>
+
+<!-- ===== Efeitos ===== -->
+<section id="effects" class="page">
+  <div class="head">
+    <div><h1>Efeitos</h1><p>Cada estágio do Blue VO!CE, na ordem de processamento. As mudanças são aplicadas ao vivo.</p></div>
+    <div class="head-actions"><button id="reset-params" class="secondary">Restaurar para neutro</button></div>
+  </div>
+  <div id="fx" class="stack"></div>
+</section>
+
+<!-- ===== Microfone ===== -->
+<section id="microphone" class="page">
+  <div class="head"><div><h1>Microfone</h1><p>De onde vem o som e para onde ele vai.</p></div></div>
+  <div class="card">
+    <h3>Entrada</h3>
+    <p class="desc">O microfone que o Blue VO!CE processa: o do headset G733.</p>
+    <div class="row"><span>Microfone de entrada</span><b>G733</b></div>
+  </div>
+  <div class="card">
+    <h3>Saída</h3>
+    <p class="desc">Aplicativos como Discord, OBS e o navegador enxergam o dispositivo de entrada <strong>CABLE Output</strong>. Selecione-o como microfone neles.</p>
+    <div class="row"><span>Saída do processamento</span><b>VB-CABLE · CABLE Input</b></div>
+    <button id="devices" class="secondary">Detectar dispositivos</button>
+    <pre id="device-list" hidden></pre>
+  </div>
+  <div class="card">
+    <h3>Serviço em segundo plano</h3>
+    <p class="desc">Mantém o microfone virtual disponível sem precisar abrir este aplicativo. Para ele subir sozinho com o Windows, use <strong>Iniciar com o Windows</strong> na barra lateral; se <strong>Monitorar minha voz</strong> estiver ligado, o monitoramento também sobe junto.</p>
+    <div class="btn-row">
+      <button id="svc-restart" class="secondary">Reiniciar áudio</button>
+      <button id="svc-stop" class="danger">Parar</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Meus presets ===== -->
+<section id="presets" class="page">
+  <div class="head"><div><h1>Meus presets</h1><p>Seus perfis de voz disponíveis.</p></div></div>
+  <div id="preset-list" class="preset-grid"></div>
+</section>
+
+<!-- ===== Equalizador ===== -->
+<section id="equalizer" class="page">
+  <div class="head"><div><h1>Equalizador</h1><p>Equalizador de 10 bandas de tudo o que você ouve no headset. As mudanças são aplicadas ao vivo.</p></div></div>
+  <div class="hero-card">
+    <div><small>Equalizador</small><h2 id="eq-state">Lendo…</h2><p id="eq-desc">Consultando o headset.</p></div>
+    <button id="eq-flat" class="secondary">Zerar</button>
+  </div>
+  <h3 class="sub">Presets</h3>
+  <div id="eq-presets" class="preset-grid"></div>
+  <div class="card eq-card"><div id="eq-bands" class="eq-bands"></div></div>
+</section>
+
+<!-- ===== Iluminação ===== -->
+<section id="lights" class="page">
+  <div class="head"><div><h1>Iluminação</h1><p>Controle os LEDs do Logitech G733 sem depender do G HUB.</p></div></div>
+  <div class="card">
+    <h3>Efeito</h3>
+    <div class="btn-row">
+      <button class="secondary" data-light="off">Desligar LEDs</button>
+      <button class="secondary" data-light="static">Cor fixa</button>
+      <button class="secondary" data-light="breathe">Respirar</button>
+      <button class="secondary" data-light="cycle">Ciclo de cores</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Ajustes</h3>
+    <div class="row"><span>Cor</span><input type="color" id="light-color" value="#35a4ff"></div>
+    <div class="row"><span>Zona</span>
+      <select id="light-zone"><option value="todas">Todas</option><option value="logo">Logo</option><option value="faixas">Faixas</option></select></div>
+    <div class="slider-row"><span>Brilho</span><input type="range" id="light-brightness" min="0" max="100" step="1" value="100"><output>100%</output></div>
+  </div>
+  <pre id="light-output">Escolha um efeito para aplicar.</pre>
+</section>
+
+<!-- ===== Headset ===== -->
+<section id="headset" class="page">
+  <div class="head">
+    <div><h1>G733</h1><p>Headset · conectado pelo dongle USB</p></div>
+    <div class="head-actions"><button id="refresh2" class="secondary"><svg class="ic"><use href="#i-refresh"/></svg>Atualizar</button></div>
+  </div>
+  <div class="card">
+    <h3>Sidetone</h3>
+    <p class="desc">Ouça a sua própria voz no headset.</p>
+    <div class="slider-row"><span>Nível</span><input type="range" id="sidetone" min="0" max="100" step="1" value="0"><output>0%</output></div>
+  </div>
+  <div class="card">
+    <h3>Energia</h3>
+    <div class="row"><span>Bateria</span><b id="battery-text">—</b></div>
+    <div class="row"><span>Desligar automaticamente</span>
+      <select id="autooff"><option value="0">Nunca</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></div>
+  </div>
+  <div class="card">
+    <div class="card-h">
+      <div><h3>Restaurar iluminação ao reconectar</h3><p class="desc">Detecta quando o G733 volta a ficar disponível e reaplica o efeito de LED definido ao iniciar o monitoramento.</p></div>
+      <label class="switch"><input type="checkbox" id="watch-enabled"><i></i></label>
+    </div>
+  </div>
+  <h3 class="sub">Diagnóstico</h3>
+  <pre id="diagnostic">Aguardando leitura...</pre>
+</section>
+
+<div id="toast"></div>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

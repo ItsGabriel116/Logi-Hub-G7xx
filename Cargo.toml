@@ -1,0 +1,26 @@
+[package]
+name = "g733"
+version = "0.1.0"
+edition = "2021"
+description = "Controle do headset Logitech G733 via HID++ sem G HUB (port em Rust do g733-control)"
+license = "MIT"
+
+[[bin]]
+name = "g733"
+path = "main.rs"
+
+# Windows: backend HID nativo em Rust (sem compilador C).
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2", default-features = false, features = ["windows-native"] }
+cpal = "0.15"
+
+# Linux/macOS: só para poder compilar e testar fora do Windows.
+[target.'cfg(not(windows))'.dependencies]
+hidapi = { version = "2" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
