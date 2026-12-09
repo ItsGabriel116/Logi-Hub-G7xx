@@ -1,4 +1,4 @@
-//! Subcomando `g733 voice`: Blue VO!CE (processamento de voz da Logitech) sem o G HUB.
+//! Subcomando `logihub voice`: Blue VO!CE (processamento de voz da Logitech) sem o G HUB.
 //!
 //! O DSP é o da DLL do APO que vem com o G HUB (`logi_audio_dts_studio_capture_apo.dll`); este
 //! programa não a distribui, só a carrega. Veja `bluevoice/` para os detalhes.
@@ -15,26 +15,26 @@ const DEFAULT_INPUT: &str = "G733";
 const DEFAULT_OUTPUT: &str = "CABLE Input";
 
 pub const USAGE: &str = "\
-  g733 voice run               processa o microfone do G733 e envia ao cabo virtual
+  logihub voice run               processa o microfone do G733 e envia ao cabo virtual
       opções: --input <trecho do nome>   (padrão: G733)
               --output <trecho do nome>  (padrão: CABLE Input)
               --monitor <trecho do nome>  (opcional; ex.: G733 para ouvir a voz processada)
               --dll <caminho>            (padrão: procura a do G HUB)
               --background               sem janela (para o install)
-  g733 voice devices           microfones e saídas que o Windows mostra
-  g733 voice show              estado atual: preset, estágios, DLL
-  g733 voice on | off          liga/desliga o efeito (sem parar o processo)
-  g733 voice presets           lista os presets
-  g733 voice preset <nome>     aplica um preset
-  g733 voice params            todos os parâmetros, com faixa e valor atual
-  g733 voice set <param> <valor>   ex.: g733 voice set comp.thresh -24
+  logihub voice devices           microfones e saídas que o Windows mostra
+  logihub voice show              estado atual: preset, estágios, DLL
+  logihub voice on | off          liga/desliga o efeito (sem parar o processo)
+  logihub voice presets           lista os presets
+  logihub voice preset <nome>     aplica um preset
+  logihub voice params            todos os parâmetros, com faixa e valor atual
+  logihub voice set <param> <valor>   ex.: logihub voice set comp.thresh -24
                                    (ganhos em dB; chaves .enable aceitam on/off)
-  g733 voice reset             volta ao neutro
-  g733 voice install | uninstall   inicia o \"voice run\" com o Windows
+  logihub voice reset             volta ao neutro
+  logihub voice install | uninstall   inicia o \"voice run\" com o Windows
       install aceita as mesmas opções do run (ex.: --monitor G733) e já reinicia o processo
               --no-start                 só registra na inicialização, sem iniciar agora
-  g733 voice autostart         mostra se inicia com o Windows, com monitoramento, e se está rodando
-  g733 voice stop              encerra o \"voice run\" que estiver rodando
+  logihub voice autostart         mostra se inicia com o Windows, com monitoramento, e se está rodando
+  logihub voice stop              encerra o \"voice run\" que estiver rodando
 ";
 
 /// Argumentos: posicionais e `--flag valor` / `--flag=valor` (`--background` é booleana).
@@ -102,7 +102,22 @@ pub fn config_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-    base.unwrap_or_else(|| PathBuf::from(".")).join("g733")
+    let root = base.unwrap_or_else(|| PathBuf::from("."));
+    let dir = root.join("LogiHub");
+    migrate_old_dir(&root, &dir);
+    dir
+}
+
+/// Uma vez por execução: se só existe a pasta de dados do nome antigo (`g733`), renomeia para a nova,
+/// mantendo as configurações salvas (luzes, parâmetros do Blue VO!CE, cópias do mouse).
+fn migrate_old_dir(root: &std::path::Path, dir: &std::path::Path) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let old = root.join("g733");
+        if old.is_dir() && !dir.exists() {
+            let _ = std::fs::rename(&old, dir);
+        }
+    });
 }
 
 fn params_path(f: &Flags) -> PathBuf {
@@ -142,14 +157,14 @@ fn search(dir: &Path, depth: u32) -> Option<PathBuf> {
     subdirs.into_iter().find_map(|d| search(&d, depth - 1))
 }
 
-/// Onde está a DLL: `--dll`, variável `G733_APO_DLL`, a pasta de configuração, a do programa e,
+/// Onde está a DLL: `--dll`, variável `LOGIHUB_APO_DLL`, a pasta de configuração, a do programa e,
 /// por fim, as pastas do G HUB.
 fn find_dll(explicit: Option<&str>) -> Result<PathBuf, String> {
     if let Some(p) = explicit {
         let p = PathBuf::from(p);
         return if p.is_file() { Ok(p) } else { Err(format!("{} não existe", p.display())) };
     }
-    if let Some(p) = std::env::var_os("G733_APO_DLL").map(PathBuf::from) {
+    if let Some(p) = std::env::var_os("LOGIHUB_APO_DLL").map(PathBuf::from) {
         if p.is_file() {
             return Ok(p);
         }
@@ -170,7 +185,7 @@ fn find_dll(explicit: Option<&str>) -> Result<PathBuf, String> {
     roots.into_iter().find_map(|(dir, depth)| search(&dir, depth)).ok_or_else(|| {
         format!(
             "não achei {DLL_NAME}. Ela vem com o G HUB: copie-a para {} ou informe o caminho com --dll \
-             (ou na variável G733_APO_DLL)",
+             (ou na variável LOGIHUB_APO_DLL)",
             config_dir().display()
         )
     })
@@ -266,7 +281,7 @@ pub fn run(args: &[String]) -> i32 {
     let flags = match parse_flags(rest) {
         Ok(f) => f,
         Err(e) => {
-            eprintln!("g733 voice: {e}");
+            eprintln!("logihub voice: {e}");
             return 2;
         }
     };
@@ -294,7 +309,7 @@ pub fn run(args: &[String]) -> i32 {
     match result {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("g733 voice: {e}");
+            eprintln!("logihub voice: {e}");
             1
         }
     }
@@ -335,9 +350,9 @@ fn cmd_presets() -> Result<(), String> {
 
 fn cmd_preset(f: &Flags) -> Result<(), String> {
     let Some(q) = f.pos.first() else {
-        return Err("informe o preset (veja \"g733 voice presets\")".into());
+        return Err("informe o preset (veja \"logihub voice presets\")".into());
     };
-    let preset = find_preset(q).ok_or_else(|| format!("preset {q:?} não existe (veja \"g733 voice presets\")"))?;
+    let preset = find_preset(q).ok_or_else(|| format!("preset {q:?} não existe (veja \"logihub voice presets\")"))?;
     let path = params_path(f);
     let keep = load(&path).enabled();
     save(&path, &preset.params(keep))?;
@@ -366,7 +381,7 @@ fn cmd_params(f: &Flags) -> Result<(), String> {
 
 fn cmd_set(f: &Flags) -> Result<(), String> {
     let (Some(name), Some(text)) = (f.pos.first(), f.pos.get(1)) else {
-        return Err("uso: g733 voice set <parâmetro> <valor>   (veja \"g733 voice params\")".into());
+        return Err("uso: logihub voice set <parâmetro> <valor>   (veja \"logihub voice params\")".into());
     };
     let name = canonical(name);
     let value = parse_value(name, text)?;
@@ -445,9 +460,9 @@ fn describe_autostart(entry: Option<&str>, running: bool) -> String {
     )
 }
 
-/// `tasklist /FO CSV /NH` de um PID: só confirma que é mesmo um g733.exe antes de encerrá-lo.
-fn tasklist_is_g733(output: &str) -> bool {
-    output.to_lowercase().contains("\"g733.exe\"")
+/// `tasklist /FO CSV /NH` de um PID: só confirma que é mesmo um logihub.exe antes de encerrá-lo.
+fn tasklist_is_logihub(output: &str) -> bool {
+    output.to_lowercase().contains("\"logihub.exe\"")
 }
 
 // --- áudio / Windows --------------------------------------------------------------------
@@ -469,7 +484,7 @@ fn cmd_devices() -> Result<(), String> {
 
 #[cfg(windows)]
 fn cmd_run(f: &Flags) -> Result<(), String> {
-    if !crate::watch::single_instance("g733-voice") {
+    if !crate::watch::single_instance("logihub-voice") {
         return Err("já existe um \"voice run\" rodando".into());
     }
     let dll = find_dll(f.dll.as_deref())?;
@@ -499,7 +514,7 @@ fn cmd_run(f: &Flags) -> Result<(), String> {
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const RUN_VALUE: &str = "g733-voice";
+const RUN_VALUE: &str = "logihub-voice";
 
 #[cfg(windows)]
 fn cmd_install(f: &Flags) -> Result<(), String> {
@@ -554,7 +569,7 @@ fn cmd_install(f: &Flags) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("iniciar: {e}"))?;
     println!("instalado: inicia com o Windows e já está rodando");
-    println!("não mova o g733.exe (se mover, rode \"voice install\" de novo)");
+    println!("não mova o logihub.exe (se mover, rode \"voice install\" de novo)");
     Ok(())
 }
 
@@ -567,17 +582,17 @@ fn cmd_uninstall() -> Result<(), String> {
     if !status.success() {
         return Err("nada para remover (ou o registro recusou)".into());
     }
-    println!("removido da inicialização; \"g733 voice stop\" encerra o que estiver rodando");
+    println!("removido da inicialização; \"logihub voice stop\" encerra o que estiver rodando");
     Ok(())
 }
 
 /// Encerra o `voice run` em execução. `false` se não havia nenhum.
 #[cfg(windows)]
 fn stop_running() -> Result<bool, String> {
-    stop_instance("g733-voice", &pid_path(), "voice run")
+    stop_instance("logihub-voice", &pid_path(), "voice run")
 }
 
-/// Encerra o g733.exe que segura o mutex `instance` (o PID vem de `pid_file`). `false` se não havia.
+/// Encerra o logihub.exe que segura o mutex `instance` (o PID vem de `pid_file`). `false` se não havia.
 #[cfg(windows)]
 pub(crate) fn stop_instance(instance: &str, pid_file: &std::path::Path, label: &str) -> Result<bool, String> {
     use std::process::Command;
@@ -589,13 +604,13 @@ pub(crate) fn stop_instance(instance: &str, pid_file: &std::path::Path, label: &
     let (pid, _) = std::fs::read_to_string(pid_file)
         .ok()
         .and_then(|t| parse_pid_file(&t))
-        .ok_or_else(|| format!("não achei o PID do \"{label}\"; encerre o g733.exe no Gerenciador de Tarefas"))?;
+        .ok_or_else(|| format!("não achei o PID do \"{label}\"; encerre o logihub.exe no Gerenciador de Tarefas"))?;
     let listed = Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
         .output()
         .map_err(|e| format!("tasklist: {e}"))?;
-    if !tasklist_is_g733(&String::from_utf8_lossy(&listed.stdout)) {
-        return Err(format!("o PID {pid} não é um g733.exe; encerre o processo no Gerenciador de Tarefas"));
+    if !tasklist_is_logihub(&String::from_utf8_lossy(&listed.stdout)) {
+        return Err(format!("o PID {pid} não é um logihub.exe; encerre o processo no Gerenciador de Tarefas"));
     }
     let killed = Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).output().map_err(|e| format!("taskkill: {e}"))?;
     if !killed.status.success() {
@@ -629,7 +644,7 @@ fn cmd_autostart() -> Result<(), String> {
         .output()
         .map_err(|e| format!("reg query: {e}"))?;
     let entry = if out.status.success() { parse_run_entry(&String::from_utf8_lossy(&out.stdout), RUN_VALUE) } else { None };
-    println!("{}", describe_autostart(entry.as_deref(), crate::watch::is_running("g733-voice")));
+    println!("{}", describe_autostart(entry.as_deref(), crate::watch::is_running("logihub-voice")));
     Ok(())
 }
 
@@ -722,7 +737,7 @@ mod tests {
 
     #[test]
     fn save_and_load_round_trip_with_commands() {
-        let dir = std::env::temp_dir().join(format!("g733-voice-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("logihub-voice-test-{}", std::process::id()));
         let path = dir.join("bluevoice.params");
         let flags = Flags { params: Some(path.display().to_string()), pos: s(&["comp.thresh", "-30"]), ..Flags::default() };
         cmd_set(&flags).unwrap();
@@ -764,43 +779,43 @@ mod tests {
     #[test]
     fn reads_the_run_entry_from_reg_query_output() {
         let out = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    \
-                   g733-voice    REG_SZ    \"C:\\g 733\\g733.exe\" voice run --background --monitor \"G733\" --dll \"C:\\x.dll\"\r\n\r\n";
-        let line = parse_run_entry(out, "g733-voice").unwrap();
-        assert!(line.starts_with("\"C:\\g 733\\g733.exe\" voice run"), "{line}");
+                   logihub-voice    REG_SZ    \"C:\\logi hub\\logihub.exe\" voice run --background --monitor \"G733\" --dll \"C:\\x.dll\"\r\n\r\n";
+        let line = parse_run_entry(out, "logihub-voice").unwrap();
+        assert!(line.starts_with("\"C:\\logi hub\\logihub.exe\" voice run"), "{line}");
         assert_eq!(monitor_of(&line).as_deref(), Some("G733"));
         // outro valor com prefixo parecido não conta
-        assert_eq!(parse_run_entry("    g733-watch    REG_SZ    x --background", "g733-voice"), None);
-        assert_eq!(parse_run_entry("", "g733-voice"), None);
+        assert_eq!(parse_run_entry("    logihub-watch    REG_SZ    x --background", "logihub-voice"), None);
+        assert_eq!(parse_run_entry("", "logihub-voice"), None);
     }
 
     #[test]
     fn monitor_is_found_with_and_without_quotes() {
-        assert_eq!(monitor_of("g733.exe voice run --monitor G733 --dll x").as_deref(), Some("G733"));
-        assert_eq!(monitor_of("g733.exe voice run --monitor \"Fones G733\" --dll x").as_deref(), Some("Fones G733"));
-        assert_eq!(monitor_of("g733.exe voice run --background --dll x"), None);
+        assert_eq!(monitor_of("logihub.exe voice run --monitor G733 --dll x").as_deref(), Some("G733"));
+        assert_eq!(monitor_of("logihub.exe voice run --monitor \"Fones G733\" --dll x").as_deref(), Some("Fones G733"));
+        assert_eq!(monitor_of("logihub.exe voice run --background --dll x"), None);
     }
 
     #[test]
     fn autostart_text_is_what_the_interface_looks_for() {
-        let on = describe_autostart(Some("g733.exe voice run --background --monitor \"G733\""), true);
+        let on = describe_autostart(Some("logihub.exe voice run --background --monitor \"G733\""), true);
         assert_eq!(on, "inicialização: ligada\nmonitoramento: ligado (G733)\nem execução: sim");
-        let no_monitor = describe_autostart(Some("g733.exe voice run --background"), false);
+        let no_monitor = describe_autostart(Some("logihub.exe voice run --background"), false);
         assert_eq!(no_monitor, "inicialização: ligada\nmonitoramento: desligado\nem execução: não");
         let off = describe_autostart(None, true);
         assert_eq!(off, "inicialização: desligada\nmonitoramento: desligado\nem execução: sim");
     }
 
     #[test]
-    fn tasklist_output_identifies_g733() {
-        assert!(tasklist_is_g733("\"g733.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\"\r\n"));
-        assert!(tasklist_is_g733("\"G733.EXE\",\"1\",\"Console\",\"1\",\"1 K\""));
-        assert!(!tasklist_is_g733("INFO: No tasks are running which match the specified criteria."));
-        assert!(!tasklist_is_g733("\"chrome.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\""));
+    fn tasklist_output_identifies_logihub() {
+        assert!(tasklist_is_logihub("\"logihub.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\"\r\n"));
+        assert!(tasklist_is_logihub("\"LOGIHUB.EXE\",\"1\",\"Console\",\"1\",\"1 K\""));
+        assert!(!tasklist_is_logihub("INFO: No tasks are running which match the specified criteria."));
+        assert!(!tasklist_is_logihub("\"chrome.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\""));
     }
 
     #[test]
     fn finds_the_dll_inside_nested_g_hub_folders() {
-        let root = std::env::temp_dir().join(format!("g733-dll-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("logihub-dll-test-{}", std::process::id()));
         let deep = root.join("depots").join("1234").join("apo");
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::write(deep.join(DLL_NAME), b"x").unwrap();

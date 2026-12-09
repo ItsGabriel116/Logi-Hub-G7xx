@@ -114,7 +114,7 @@ $("#audio-toggle").onclick = async () => {
 };
 
 /* ---------- iniciar com o Windows ---------- */
-// O Windows inicia "g733 voice run --background" (com --monitor G733 se "Monitorar minha voz" estiver ligado).
+// O Windows inicia "logihub voice run --background" (com --monitor G733 se "Monitorar minha voz" estiver ligado).
 const autostartEl = $("#autostart-enabled"), monitorEl = $("#monitor-enabled");
 const monitorArgs = () => monitorEl.checked ? ["--monitor", "G733"] : [];
 const registerAutostart = () => cli(["voice", "install", "--no-start", ...monitorArgs()]);

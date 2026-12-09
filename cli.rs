@@ -12,32 +12,32 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn usage() -> String {
     let colors: Vec<&str> = NAMED_COLORS.iter().map(|c| c.1).collect();
     format!(
-        "g733 — controle do Logitech G733 via HID++ (sem G HUB)
+        "logihub — controle do Logitech G733 via HID++ (sem G HUB)
 
 USO
-  g733 status                  resumo: bateria, luzes, EQ, sidetone
-  g733 info                    firmware, features HID++, zonas e bandas
-  g733 battery                 bateria (%, mV, carregando)
+  logihub status                  resumo: bateria, luzes, EQ, sidetone
+  logihub info                    firmware, features HID++, zonas e bandas
+  logihub battery                 bateria (%, mV, carregando)
 
-  g733 lights                  estado atual das zonas
-  g733 lights off              apaga
-  g733 lights static <cor>     cor fixa         [--brightness 0-100]
-  g733 lights breathe <cor>    respirar         [--period ms] [--brightness 0-100]
-  g733 lights cycle            ciclo de cores   [--period ms] [--brightness 0-100]
+  logihub lights                  estado atual das zonas
+  logihub lights off              apaga
+  logihub lights static <cor>     cor fixa         [--brightness 0-100]
+  logihub lights breathe <cor>    respirar         [--period ms] [--brightness 0-100]
+  logihub lights cycle            ciclo de cores   [--period ms] [--brightness 0-100]
       opções: --zone logo|faixas|todas   --temp (não grava na flash)
       cor: RRGGBB, #RGB ou nome ({colors})
 
-  g733 sidetone [0-100]        lê ou define o retorno do microfone
-  g733 eq                      mostra as bandas
-  g733 eq presets              lista presets
-  g733 eq preset <nome>        aplica preset (um trecho basta: \"graves\")
-  g733 eq set <g1,g2,...>      ganhos em dB, um por banda
-  g733 eq flat                 zera tudo
-  g733 autooff [minutos]       lê ou define o auto-desligar (0 = nunca)
+  logihub sidetone [0-100]        lê ou define o retorno do microfone
+  logihub eq                      mostra as bandas
+  logihub eq presets              lista presets
+  logihub eq preset <nome>        aplica preset (um trecho basta: \"graves\")
+  logihub eq set <g1,g2,...>      ganhos em dB, um por banda
+  logihub eq flat                 zera tudo
+  logihub autooff [minutos]       lê ou define o auto-desligar (0 = nunca)
 
-  g733 raw <feature> <fn> [bytes...]
-                               chamada HID++ crua, ex.: g733 raw 1f20 0
-  g733 swcontrol-test           testa SetSWControl/GetSWControl na mesma conexão\n  g733 swcontrol-test-onebyte    testa o formato de um byte de SetSWControl\n  g733 voice <comando>         Blue VO!CE (run, devices, presets, set...)\n  g733 watch                   restaura a iluminação definida ao reconectar\n  g733 install                 inicia o watch com o Windows (e já agora)\n  g733 uninstall               remove da inicialização\n  g733 watch stop              encerra o watch que estiver rodando\n  g733 version
+  logihub raw <feature> <fn> [bytes...]
+                               chamada HID++ crua, ex.: logihub raw 1f20 0
+  logihub swcontrol-test           testa SetSWControl/GetSWControl na mesma conexão\n  logihub swcontrol-test-onebyte    testa o formato de um byte de SetSWControl\n  logihub voice <comando>         Blue VO!CE (run, devices, presets, set...)\n  logihub watch                   restaura a iluminação definida ao reconectar\n  logihub install                 inicia o watch com o Windows (e já agora)\n  logihub uninstall               remove da inicialização\n  logihub watch stop              encerra o watch que estiver rodando\n  logihub version
 
 MOUSE G703
 {mouse}
@@ -63,7 +63,7 @@ pub fn run(args: Vec<String>) -> i32 {
             return 0;
         }
         "-v" | "--version" | "version" | "versao" | "versão" => {
-            println!("g733 {VERSION}");
+            println!("logihub {VERSION}");
             return 0;
         }
         // O monitor não exige que o headset esteja conectado para iniciar.
@@ -87,7 +87,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "swcontrol-test" => sw_control_test,
         "swcontrol-test-onebyte" => sw_control_test_onebyte,
         _ => {
-            eprintln!("g733: comando desconhecido {cmd:?} (veja g733 help)");
+            eprintln!("logihub: comando desconhecido {cmd:?} (veja logihub help)");
             return 2;
         }
     };
@@ -95,14 +95,14 @@ pub fn run(args: Vec<String>) -> i32 {
     let h = match Headset::open() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("g733: dongle não encontrado: {}", explain(&e));
+            eprintln!("logihub: dongle não encontrado: {}", explain(&e));
             return 1;
         }
     };
     match command(&h, &Args::parse(rest)) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("g733: {}", explain(&e));
+            eprintln!("logihub: {}", explain(&e));
             1
         }
     }
@@ -112,7 +112,7 @@ fn finish(r: Result<()>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("g733: {e}");
+            eprintln!("logihub: {e}");
             1
         }
     }
@@ -387,11 +387,11 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
         "preset" => {
             let name = a.pos[1..].join(" ");
             if name.is_empty() {
-                return Err(Error::msg("informe o preset (g733 eq presets)"));
+                return Err(Error::msg("informe o preset (logihub eq presets)"));
             }
             match find_preset(&name) {
                 Some(p) => p.gains(info.bands.len()),
-                None => return Err(Error::msg(format!("o preset {name:?} não existe (g733 eq presets)"))),
+                None => return Err(Error::msg(format!("o preset {name:?} não existe (logihub eq presets)"))),
             }
         }
         "set" => {
@@ -446,7 +446,7 @@ fn auto_off(h: &Headset, a: &Args) -> Result<()> {
 
 fn raw(h: &Headset, a: &Args) -> Result<()> {
     if a.pos.len() < 2 {
-        return Err(Error::msg("uso: g733 raw <feature-hex> <função> [bytes hex...]"));
+        return Err(Error::msg("uso: logihub raw <feature-hex> <função> [bytes hex...]"));
     }
     let hex = |s: &str| s.trim_start_matches("0x").to_string();
     let fid = u16::from_str_radix(&hex(&a.pos[0]), 16)

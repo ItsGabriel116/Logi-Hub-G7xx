@@ -157,7 +157,7 @@ where
             }
         },
         move |e| {
-            eprintln!("g733 voice: microfone: {e}");
+            eprintln!("logihub voice: microfone: {e}");
             failed.store(true, Ordering::SeqCst);
         },
         None,
@@ -187,7 +187,7 @@ where
             }
         },
         move |e| {
-            eprintln!("g733 voice: saída: {e}");
+            eprintln!("logihub voice: saída: {e}");
             failed.store(true, Ordering::SeqCst);
         },
         None,
@@ -199,9 +199,9 @@ where
 fn session(opts: &Options, lib: &Arc<WinDll>, verbose: bool) -> Result<(), String> {
     let host = cpal::default_host();
     let in_dev = find(host.input_devices().map_err(|e| e.to_string())?, &opts.input)
-        .ok_or_else(|| format!("microfone com {:?} no nome não encontrado (fone desligado? veja \"g733 voice devices\")", opts.input))?;
+        .ok_or_else(|| format!("microfone com {:?} no nome não encontrado (fone desligado? veja \"logihub voice devices\")", opts.input))?;
     let out_dev = find(host.output_devices().map_err(|e| e.to_string())?, &opts.output)
-        .ok_or_else(|| format!("saída com {:?} no nome não encontrada (o cabo virtual está instalado? veja \"g733 voice devices\")", opts.output))?;
+        .ok_or_else(|| format!("saída com {:?} no nome não encontrada (o cabo virtual está instalado? veja \"logihub voice devices\")", opts.output))?;
 
     let in_cfg = in_dev.default_input_config().map_err(|e| format!("formato do microfone: {e}"))?;
     let out_cfg = out_dev.default_output_config().map_err(|e| format!("formato da saída: {e}"))?;
@@ -287,7 +287,7 @@ fn session(opts: &Options, lib: &Arc<WinDll>, verbose: bool) -> Result<(), Strin
                         println!("parâmetros recarregados");
                     }
                 }
-                Err(e) => eprintln!("g733 voice: {e}"),
+                Err(e) => eprintln!("logihub voice: {e}"),
             }
         }
     }
@@ -307,7 +307,7 @@ pub fn run(opts: &Options, verbose: bool) -> Result<(), String> {
     loop {
         if let Err(e) = session(opts, &lib, verbose) {
             if e != last_err {
-                eprintln!("g733 voice: {e}");
+                eprintln!("logihub voice: {e}");
                 last_err = e;
             }
         } else {

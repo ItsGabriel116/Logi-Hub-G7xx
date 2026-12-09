@@ -25,7 +25,7 @@ const MIN_TIMEOUT_MS: u64 = 800;
 const MAX_TIMEOUT_MS: u64 = 10000;
 
 fn trace_enabled() -> bool {
-    std::env::var("G733_HID_TRACE")
+    std::env::var("LOGIHUB_HID_TRACE")
         .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(false)
 }
@@ -36,7 +36,7 @@ fn hex_bytes(data: &[u8]) -> String {
 
 /// Timeout configurável para diagnóstico; valores fora da faixa são ignorados.
 fn configured_timeout() -> Duration {
-    let ms = std::env::var("G733_HID_TIMEOUT_MS")
+    let ms = std::env::var("LOGIHUB_HID_TIMEOUT_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .filter(|v| (MIN_TIMEOUT_MS..=MAX_TIMEOUT_MS).contains(v))
@@ -124,7 +124,7 @@ pub struct Device {
     device_index: u8,
     timeout: Duration,
     /// Marca as nossas requisições (1-15; 0 = evento do dispositivo). Aleatório
-    /// por processo para dois `g733` no mesmo dongle não trocarem respostas.
+    /// por processo para dois `logihub` no mesmo dongle não trocarem respostas.
     sw_id: u8,
     features: RefCell<HashMap<u16, Feature>>,
     /// Notificações (swId 0) que chegaram enquanto esperávamos uma resposta;

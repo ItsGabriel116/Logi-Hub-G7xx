@@ -18,12 +18,12 @@ use tauri::{
 struct TraySetting(AtomicBool);
 
 fn tray_file() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Logi Hub").join("tray.txt"))
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("LogiHub").join("tray.txt"))
 }
 
-/// Pasta de dados antes do nome "Logi Hub" (a opção da bandeja é herdada de lá).
+/// Pasta usada antes da pasta atual (a opção da bandeja é herdada de lá).
 fn old_tray_file() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("G733 Control").join("tray.txt"))
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Logi Hub").join("tray.txt"))
 }
 
 fn load_tray_setting() -> bool {
@@ -67,7 +67,7 @@ struct WatchProcess {
     child: Mutex<Option<Child>>,
 }
 
-/// Monitor de DPI do mouse (`g733 mouse watch`).
+/// Monitor de DPI do mouse (`logihub mouse watch`).
 #[derive(Default)]
 struct MouseWatchProcess {
     child: Mutex<Option<Child>>,
@@ -80,8 +80,8 @@ extern "system" {
     fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
 }
 
-/// Há um g733.exe segurando o mutex `instance` (por exemplo, o `voice run` ou o `watch` que o
-/// Windows iniciou no logon)? É o mesmo mutex que o g733.exe usa para permitir uma única instância.
+/// Há um logihub.exe segurando o mutex `instance` (por exemplo, o `voice run` ou o `watch` que o
+/// Windows iniciou no logon)? É o mesmo mutex que o logihub.exe usa para permitir uma única instância.
 #[cfg(windows)]
 fn instance_running(instance: &str) -> bool {
     const SYNCHRONIZE: u32 = 0x0010_0000;
@@ -98,18 +98,18 @@ fn instance_running(instance: &str) -> bool {
 #[cfg(not(windows))]
 fn instance_running(_instance: &str) -> bool { false }
 
-fn voice_running() -> bool { instance_running("g733-voice") }
-fn watch_running() -> bool { instance_running("g733-watch") }
-fn mouse_watch_running() -> bool { instance_running("g733-mouse") }
+fn voice_running() -> bool { instance_running("logihub-voice") }
+fn watch_running() -> bool { instance_running("logihub-watch") }
+fn mouse_watch_running() -> bool { instance_running("logihub-mouse") }
 
-/// Monitoramento do `voice run` em execução (o g733.exe grava PID e monitoramento em voice.pid).
+/// Monitoramento do `voice run` em execução (o logihub.exe grava PID e monitoramento em voice.pid).
 fn background_monitor() -> Option<String> {
-    let path = PathBuf::from(std::env::var_os("APPDATA")?).join("g733").join("voice.pid");
+    let path = PathBuf::from(std::env::var_os("APPDATA")?).join("LogiHub").join("voice.pid");
     let text = fs::read_to_string(path).ok()?;
     text.lines().nth(1).map(str::trim).filter(|m| !m.is_empty() && *m != "-").map(String::from)
 }
 
-/// Processos filhos (g733.exe) sem abrir janela de console.
+/// Processos filhos (logihub.exe) sem abrir janela de console.
 fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
@@ -121,11 +121,11 @@ fn quiet(command: &mut Command) -> &mut Command {
 
 fn cli_path() -> Result<PathBuf, String> {
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    let beside = current.with_file_name("g733.exe");
+    let beside = current.with_file_name("logihub.exe");
     if beside.is_file() { return Ok(beside); }
-    let resources = current.parent().unwrap_or_else(|| std::path::Path::new(".")).join("resources").join("g733.exe");
+    let resources = current.parent().unwrap_or_else(|| std::path::Path::new(".")).join("resources").join("logihub.exe");
     if resources.is_file() { return Ok(resources); }
-    Err("Não encontrei g733.exe. Coloque-o na mesma pasta de Logi Hub.".into())
+    Err("Não encontrei logihub.exe. Coloque-o na mesma pasta de Logi Hub.".into())
 }
 
 fn audio_log_path() -> Result<PathBuf, String> {
@@ -145,7 +145,7 @@ async fn run_cli(args: Vec<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if args.is_empty() { return Err("Nenhum comando informado.".into()); }
         let output = quiet(Command::new(cli_path()?).args(args)).stdin(Stdio::null()).output()
-            .map_err(|e| format!("Não foi possível executar o G733: {e}"))?;
+            .map_err(|e| format!("Não foi possível executar o logihub: {e}"))?;
         let mut text = String::from_utf8_lossy(&output.stdout).to_string();
         let err = String::from_utf8_lossy(&output.stderr);
         if !err.trim().is_empty() { if !text.is_empty() { text.push('\n'); } text.push_str(err.trim()); }
@@ -154,7 +154,7 @@ async fn run_cli(args: Vec<String>) -> Result<String, String> {
         } else {
             Err(if text.trim().is_empty() { format!("Comando terminou com código {}.", output.status) } else { text })
         }
-    }).await.map_err(|e| format!("A consulta do G733 falhou: {e}"))?
+    }).await.map_err(|e| format!("A consulta ao logihub falhou: {e}"))?
 }
 
 #[tauri::command]
@@ -197,7 +197,7 @@ fn stop_audio(state: State<'_, AudioProcess>) -> Result<String, String> {
     let mut slot = state.child.lock().map_err(|_| "Falha ao acessar processo de áudio.")?;
     let Some(mut child) = slot.take() else {
         if voice_running() {
-            // Processo iniciado fora do aplicativo (inicialização do Windows): quem encerra é o g733.exe.
+            // Processo iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
             let out = quiet(Command::new(cli_path()?).args(["voice", "stop"])).stdin(Stdio::null()).output()
                 .map_err(|e| format!("Não foi possível encerrar o áudio: {e}"))?;
             return if out.status.success() {
@@ -225,7 +225,7 @@ fn audio_status(state: State<'_, AudioProcess>) -> Result<String, String> {
         match child.try_wait().map_err(|e| e.to_string())? {
             None => {
                 let last_active = log.rfind("Blue VO!CE ativo:");
-                let last_error = log.rfind("g733 voice:");
+                let last_error = log.rfind("logihub voice:");
                 if last_active.is_some() && last_active > last_error {
                     return Ok(format!("ATIVO\n{log}"));
                 }
@@ -276,7 +276,7 @@ fn stop_watch(state: State<'_, WatchProcess>) -> Result<String, String> {
     let mut slot = state.child.lock().map_err(|_| "Falha ao acessar o monitor de reconexão.")?;
     let Some(mut child) = slot.take() else {
         if watch_running() {
-            // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o g733.exe.
+            // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
             let out = quiet(Command::new(cli_path()?).args(["watch", "stop"])).stdin(Stdio::null()).output()
                 .map_err(|e| format!("Não foi possível encerrar o watch: {e}"))?;
             return if out.status.success() {
@@ -337,7 +337,7 @@ fn stop_mouse_watch(state: State<'_, MouseWatchProcess>) -> Result<String, Strin
         return Ok("Aviso de troca de DPI desativado.".into());
     }
     if mouse_watch_running() {
-        // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o g733.exe.
+        // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
         let out = quiet(Command::new(cli_path()?).args(["mouse", "watch", "stop"])).stdin(Stdio::null()).output()
             .map_err(|e| format!("Não foi possível encerrar o aviso de DPI: {e}"))?;
         return if out.status.success() {

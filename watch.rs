@@ -60,7 +60,7 @@ fn saved_modified() -> Option<SystemTime> {
     std::fs::metadata(crate::lights::saved_path()).and_then(|m| m.modified()).ok()
 }
 
-/// `g733 watch [--background]`, `g733 watch stop` e `g733 watch autostart`.
+/// `logihub watch [--background]`, `logihub watch stop` e `logihub watch autostart`.
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(|a| a.to_lowercase()).as_deref() {
         Some("stop") | Some("parar") => finish(cmd_stop()),
@@ -73,7 +73,7 @@ fn finish(r: std::result::Result<(), String>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("g733: {e}");
+            eprintln!("logihub: {e}");
             1
         }
     }
@@ -95,9 +95,9 @@ fn describe_autostart(registered: bool, running: bool) -> String {
 
 /// Laço principal; só termina quando o processo é encerrado.
 pub fn watch(background: bool) -> i32 {
-    if !single_instance("g733-watch") {
+    if !single_instance("logihub-watch") {
         if !background {
-            eprintln!("g733: já existe um \"watch\" rodando");
+            eprintln!("logihub: já existe um \"watch\" rodando");
         }
         return 1;
     }
@@ -143,7 +143,7 @@ pub fn watch(background: bool) -> i32 {
         }
         was_online = online;
 
-        // O usuário escolheu outra iluminação (por `g733 lights` ou pela interface): reaplica já.
+        // O usuário escolheu outra iluminação (por `logihub lights` ou pela interface): reaplica já.
         let stamp = saved_modified();
         if stamp != saved_stamp {
             saved_stamp = stamp;
@@ -166,7 +166,7 @@ pub fn watch(background: bool) -> i32 {
             if let Some(h) = &headset {
                 if let Err(e) = apply_lights(h, &desired_lights) {
                     if !background {
-                        eprintln!("g733: falha ao apagar: {e}");
+                        eprintln!("logihub: falha ao apagar: {e}");
                     }
                     headset = None;
                     policy.reset();
@@ -240,7 +240,7 @@ pub fn single_instance(_instance_name: &str) -> bool {
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const RUN_VALUE: &str = "g733-watch";
+const RUN_VALUE: &str = "logihub-watch";
 
 /// Registra o `watch` para iniciar no logon e, a menos que `no_start`, já o inicia.
 #[cfg(windows)]
@@ -272,7 +272,7 @@ pub fn install(no_start: bool) -> Result<()> {
         .spawn()
         .map_err(|e| Error::msg(format!("iniciar: {e}")))?;
     println!("instalado: inicia com o Windows e já está rodando");
-    println!("não mova o g733.exe (se mover, rode \"install\" de novo)");
+    println!("não mova o logihub.exe (se mover, rode \"install\" de novo)");
     Ok(())
 }
 
@@ -286,14 +286,14 @@ pub fn uninstall() -> Result<()> {
     if !status.success() {
         return Err(Error::msg("nada para remover (ou o registro recusou)"));
     }
-    println!("removido da inicialização; \"g733 watch stop\" encerra o que estiver rodando");
+    println!("removido da inicialização; \"logihub watch stop\" encerra o que estiver rodando");
     Ok(())
 }
 
 /// Encerra o `watch` em execução, inclusive o que o Windows iniciou no logon.
 #[cfg(windows)]
 fn cmd_stop() -> std::result::Result<(), String> {
-    if crate::voice::stop_instance("g733-watch", &pid_path(), "watch")? {
+    if crate::voice::stop_instance("logihub-watch", &pid_path(), "watch")? {
         println!("watch encerrado");
     } else {
         println!("não há \"watch\" em execução");
@@ -308,7 +308,7 @@ fn cmd_autostart() -> std::result::Result<(), String> {
         .output()
         .map_err(|e| format!("reg query: {e}"))?;
     let registered = out.status.success() && crate::voice::parse_run_entry(&String::from_utf8_lossy(&out.stdout), RUN_VALUE).is_some();
-    println!("{}", describe_autostart(registered, is_running("g733-watch")));
+    println!("{}", describe_autostart(registered, is_running("logihub-watch")));
     Ok(())
 }
 

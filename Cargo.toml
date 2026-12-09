@@ -1,12 +1,12 @@
 [package]
-name = "g733"
+name = "logihub"
 version = "0.1.0"
 edition = "2021"
-description = "Controle do headset Logitech G733 via HID++ sem G HUB (port em Rust do g733-control)"
+description = "Logi Hub: controle de periféricos Logitech (G733, G703) via HID++ sem G HUB. Baseado no g733-control (MIT)."
 license = "MIT"
 
 [[bin]]
-name = "g733"
+name = "logihub"
 path = "main.rs"
 
 # Windows: backend HID nativo em Rust (sem compilador C).

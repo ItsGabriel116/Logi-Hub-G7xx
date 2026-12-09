@@ -1,17 +1,17 @@
 # Logi Hub — interface desktop
 
-Aplicação desktop em Tauri 2 para controlar o projeto G733 sem G HUB.
+Aplicação desktop em Tauri 2 para controlar periféricos Logitech sem G HUB.
 
 - ui/: interface visual em HTML, CSS e JavaScript.
 - src-tauri/: janela Tauri e comandos nativos em Rust.
-- O backend chama o executável g733.exe, mantendo a lógica HID++ e Blue VO!CE no projeto principal.
+- O backend chama o executável logihub.exe, mantendo a lógica HID++ e Blue VO!CE no projeto principal.
 
 ## Compilação no Windows
 
 1. Instale os pré-requisitos do Tauri 2: Rust stable, Microsoft C++ Build Tools e WebView2 Runtime.
 2. Na raiz, compile o backend atual com cargo build --release.
 3. Compile a interface com cargo build --release --manifest-path desktop/src-tauri/Cargo.toml.
-4. Mantenha g733.exe ao lado de g733-desktop.exe.
+4. Mantenha logihub.exe ao lado de logihub-desktop.exe.
 
 A DLL original da Logitech não é incluída e precisa estar disponível localmente.
 

@@ -951,20 +951,20 @@ impl Mouse {
         if let Err(e) = sent {
             let _ = self.call(FEAT_ONBOARD, 8, &[]);
             return Err(Error::msg(format!(
-                "a gravação do setor 0x{sector:04x} foi interrompida ({e}); conecte o cabo e rode \"g733 mouse restore\""
+                "a gravação do setor 0x{sector:04x} foi interrompida ({e}); conecte o cabo e rode \"logihub mouse restore\""
             )));
         }
         self.call(FEAT_ONBOARD, 8, &[])?;
         if self.read_sector(sector, data.len())? != data {
             return Err(Error::msg(format!(
-                "o setor 0x{sector:04x} não voltou igual ao gravado; conecte o cabo e rode \"g733 mouse restore\""
+                "o setor 0x{sector:04x} não voltou igual ao gravado; conecte o cabo e rode \"logihub mouse restore\""
             )));
         }
         Ok(data)
     }
 
     /// Grava os perfis alterados (e o diretório, se mudar). A primeira gravação guarda uma cópia
-    /// de cada setor tocado em `%APPDATA%\g733\backups\mouse` (use `g733 mouse restore`).
+    /// de cada setor tocado em `%APPDATA%\LogiHub\backups\mouse` (use `logihub mouse restore`).
     pub fn save_profiles(&self, profiles: &mut [Profile]) -> Result<()> {
         self.require_cable()?;
         let desc = self.description()?;
@@ -1308,7 +1308,7 @@ mod tests {
 
     #[test]
     fn edits_levels_and_led_and_saves_with_directory() {
-        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("g733-test-cfg"));
+        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("logihub-test-cfg"));
         let (m, mem) = fake_rw();
         let mut ps = m.load_profiles().unwrap();
         assert_eq!(ps.len(), 1);
@@ -1354,7 +1354,7 @@ mod tests {
 
     #[test]
     fn edits_buttons_saves_and_keeps_layout_valid() {
-        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("g733-test-cfg"));
+        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("logihub-test-cfg"));
         let (m, _mem) = fake_rw();
         let mut ps = m.load_profiles().unwrap();
         ps[0].set_button(0, Action::LEFT_CLICK, false);
@@ -1402,7 +1402,7 @@ mod tests {
 
     #[test]
     fn refuses_flash_writes_through_the_receiver_and_wrong_formats() {
-        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("g733-test-cfg"));
+        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("logihub-test-cfg"));
         let (mut m, mem) = fake_rw();
         let before = mem.borrow().clone();
         let mut ps = m.load_profiles().unwrap();

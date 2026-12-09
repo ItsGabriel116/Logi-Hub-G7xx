@@ -13,27 +13,27 @@ O protocolo vem do HeadsetControl, Solaar e libratbag (créditos do projeto orig
 2. Com o dongle no PC e o fone ligado:
 
 ```
-g733 lights off
+logihub lights off
 ```
 
 Isso grava na memória do fone. Para testar: desligue e ligue o fone e depois
-use o dongle no celular. Para só experimentar, sem gravar: `g733 lights off --temp`.
+use o dongle no celular. Para só experimentar, sem gravar: `logihub lights off --temp`.
 
 ## Mouse G703
 
 ```
-g733 mouse                  status: conexão, DPI, níveis, taxa e bateria (--json para scripts)
-g733 mouse dpi [valor]      lê ou define o DPI ao vivo e mostra o aviso do Windows
-g733 mouse rate [hz]        taxa de relatório
-g733 mouse levels [d1,..,d5] [--default N] [--shift N]   níveis de DPI do botão (gravados no mouse)
-g733 mouse led [off | static <cor> | breathe <cor> | cycle] [--zone principal|logo|todas]
-g733 mouse buttons                                   lista a ação de cada botão (normal e G-Shift)
-g733 mouse button 4 dpi-up [--shift]                muda um botão; vários de uma vez: 4=dpi-up 5:shift=key:ctrl+c
-g733 mouse restore          devolve as cópias feitas antes da 1ª gravação (%APPDATA%\g733\backups\mouse)
-g733 mouse watch [--background]   avisa cada troca de DPI (botão do mouse ou programa)
-g733 mouse install | uninstall    monitor junto com o Windows
-g733 mouse toast [dpi]      testa o aviso sem o mouse
-g733 mouse info | raw ...   diagnóstico HID++
+logihub mouse                  status: conexão, DPI, níveis, taxa e bateria (--json para scripts)
+logihub mouse dpi [valor]      lê ou define o DPI ao vivo e mostra o aviso do Windows
+logihub mouse rate [hz]        taxa de relatório
+logihub mouse levels [d1,..,d5] [--default N] [--shift N]   níveis de DPI do botão (gravados no mouse)
+logihub mouse led [off | static <cor> | breathe <cor> | cycle] [--zone principal|logo|todas]
+logihub mouse buttons                                   lista a ação de cada botão (normal e G-Shift)
+logihub mouse button 4 dpi-up [--shift]                muda um botão; vários de uma vez: 4=dpi-up 5:shift=key:ctrl+c
+logihub mouse restore          devolve as cópias feitas antes da 1ª gravação (%APPDATA%\LogiHub\backups\mouse)
+logihub mouse watch [--background]   avisa cada troca de DPI (botão do mouse ou programa)
+logihub mouse install | uninstall    monitor junto com o Windows
+logihub mouse toast [dpi]      testa o aviso sem o mouse
+logihub mouse info | raw ...   diagnóstico HID++
 ```
 
 Protocolo portado do Lghub (`mouse.py`, `osd.py`): DPI 0x2201, taxa 0x8060, perfis 0x8100
@@ -42,8 +42,8 @@ Protocolo portado do Lghub (`mouse.py`, `osd.py`): DPI 0x2201, taxa 0x8060, perf
 layout de perfil conhecido (formato 3) e depois de validar o perfil lido. Use `--dry-run` para ver
 quais bytes mudariam. Gravar pelo receptor já travou um G703 em teste real.
 O aviso usa um PowerShell 5.1 em segundo plano (sem dependências). **Não foi testado em um
-G703 real nem em um Windows real**; se algo falhar, rode `g733 mouse info` e
-`G733_HID_TRACE=1 g733 mouse` e compare com o resultado.
+G703 real nem em um Windows real**; se algo falhar, rode `logihub mouse info` e
+`LOGIHUB_HID_TRACE=1 logihub mouse` e compare com o resultado.
 
 ## Compilar no Windows
 
@@ -52,21 +52,21 @@ winget install Rustlang.Rustup        (ou baixe em https://rustup.rs)
 cargo build --release
 ```
 
-O executável fica em `target\release\g733.exe`. Não precisa de compilador C:
+O executável fica em `target\release\logihub.exe` (a interface desktop é o `logihub-desktop.exe`, que precisa do `logihub.exe` na mesma pasta). Não precisa de compilador C:
 no Windows o crate `hidapi` usa o backend nativo (`windows-native`).
 
 ## Uso
 
 ```
-g733 status | info | battery
-g733 lights [off | static <cor> | breathe <cor> | cycle] [--zone logo|faixas|todas] [--brightness 0-100] [--period ms] [--temp]
-g733 sidetone [0-100]
-g733 eq [presets | preset <nome> | set g1,g2,... | flat]
-g733 autooff [minutos]
-g733 raw <feature> <fn> [bytes...]     (avançado: envia HID++ cru ao fone)
+logihub status | info | battery
+logihub lights [off | static <cor> | breathe <cor> | cycle] [--zone logo|faixas|todas] [--brightness 0-100] [--period ms] [--temp]
+logihub sidetone [0-100]
+logihub eq [presets | preset <nome> | set g1,g2,... | flat]
+logihub autooff [minutos]
+logihub raw <feature> <fn> [bytes...]     (avançado: envia HID++ cru ao fone)
 ```
 
-Rode `g733 help` para a lista completa. Os comandos aceitam nomes em inglês e português.
+Rode `logihub help` para a lista completa. Os comandos aceitam nomes em inglês e português.
 
 ## Diferenças em relação ao original
 
@@ -84,9 +84,15 @@ Rode `g733 help` para a lista completa. Os comandos aceitam nomes em inglês e p
 - `cargo clippy` sem avisos; compila para `x86_64-pc-windows-msvc` e `x86_64-pc-windows-gnu`.
 - **Não foi executado em um G733 real nem em um Windows real.**
 
-## Licença
+## Licença e créditos
 
-MIT, a mesma do projeto original (veja `LICENSE`).
+MIT (veja `LICENSE`). Os créditos de terceiros estão no arquivo `NOTICE`.
+
+Logi Hub é um projeto independente, **não afiliado, patrocinado nem endossado pela Logitech**. Logitech, Logi, G HUB, LIGHTSPEED e Blue VO!CE são marcas de seus respectivos donos.
+
+## Migração de versões antigas
+
+A pasta de dados mudou de `%APPDATA%\g733` para `%APPDATA%\LogiHub` (migrada sozinha na primeira execução). Quem já tinha o início automático ligado deve rodar `logihub uninstall`, `logihub voice uninstall` e `logihub mouse uninstall` com o executável antigo e depois `install` com o novo.
 
 ## Diagnóstico HID++ (Windows)
 
@@ -94,14 +100,14 @@ Para investigar respostas ausentes ou erros do dongle, use as variáveis de ambi
 no PowerShell antes de executar o comando:
 
 ```powershell
-$env:G733_HID_TRACE = "1"
-$env:G733_HID_TIMEOUT_MS = "5000"
-.\g733.exe raw 8070 8 01 01
+$env:LOGIHUB_HID_TRACE = "1"
+$env:LOGIHUB_HID_TIMEOUT_MS = "5000"
+.\logihub.exe raw 8070 8 01 01
 ```
 
-- `G733_HID_TRACE=1` registra no terminal os relatórios HID enviados e recebidos,
+- `LOGIHUB_HID_TRACE=1` registra no terminal os relatórios HID enviados e recebidos,
   inclusive respostas descartadas, tamanho, tempo decorrido e erros HID++.
-- `G733_HID_TIMEOUT_MS` define o timeout em milissegundos, aceitando valores de
+- `LOGIHUB_HID_TIMEOUT_MS` define o timeout em milissegundos, aceitando valores de
   800 a 10000. O padrão agora é 2500 ms.
 - As variáveis afetam apenas a execução atual do processo; não são gravadas no
   headset nem no Windows.
@@ -109,8 +115,8 @@ $env:G733_HID_TIMEOUT_MS = "5000"
 Para desativar o diagnóstico na sessão atual:
 
 ```powershell
-Remove-Item Env:G733_HID_TRACE -ErrorAction SilentlyContinue
-Remove-Item Env:G733_HID_TIMEOUT_MS -ErrorAction SilentlyContinue
+Remove-Item Env:LOGIHUB_HID_TRACE -ErrorAction SilentlyContinue
+Remove-Item Env:LOGIHUB_HID_TIMEOUT_MS -ErrorAction SilentlyContinue
 ```
 
 O modo de diagnóstico não altera os parâmetros HID++ enviados nem tenta mudar

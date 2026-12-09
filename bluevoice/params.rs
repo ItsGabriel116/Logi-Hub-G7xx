@@ -151,7 +151,7 @@ impl Params {
     /// não finitos.
     pub fn set(&mut self, name: &str, value: f32) -> Result<(), String> {
         if find(name).is_none() && !IGNORED.contains(&name) {
-            return Err(format!("parâmetro desconhecido: {name:?} (veja \"g733 voice params\")"));
+            return Err(format!("parâmetro desconhecido: {name:?} (veja \"logihub voice params\")"));
         }
         if !value.is_finite() {
             return Err(format!("{name}: valor inválido"));
@@ -162,7 +162,7 @@ impl Params {
 
     /// Grava um valor na unidade da interface (dB nos ganhos). Fora da faixa dá erro.
     pub fn set_ui(&mut self, name: &str, value: f32) -> Result<(), String> {
-        let def = find(name).ok_or_else(|| format!("parâmetro desconhecido: {name:?} (veja \"g733 voice params\")"))?;
+        let def = find(name).ok_or_else(|| format!("parâmetro desconhecido: {name:?} (veja \"logihub voice params\")"))?;
         if !value.is_finite() {
             return Err(format!("{name}: valor inválido"));
         }

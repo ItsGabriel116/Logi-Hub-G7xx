@@ -1,4 +1,4 @@
-//! g733: controle do headset Logitech G733 via HID++ 2.0, sem o G HUB.
+//! Logi Hub (logihub): controle de periféricos Logitech (G733, G703) via HID++ 2.0, sem o G HUB.
 //!
 //! Port em Rust (CLI) do projeto g733-control, de Felipe Romani (MIT).
 

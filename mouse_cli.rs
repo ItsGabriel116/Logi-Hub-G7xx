@@ -1,4 +1,4 @@
-//! Subcomandos `g733 mouse ...` (alias `g703`): status, DPI, taxa, bateria, monitor com aviso
+//! Subcomandos `logihub mouse ...` (alias `g703`): status, DPI, taxa, bateria, monitor com aviso
 //! de troca de DPI e início com o Windows.
 
 use std::thread::sleep;
@@ -9,32 +9,32 @@ use crate::lights::parse_color;
 use crate::mouse::{button_name, feature_name, Action, Led, BUTTON_SLOTS, PRESETS, Mouse, DPI_SLOTS, LED_BREATHING, LED_CYCLE, LED_FIXED, LED_SLOTS, LED_ZONES};
 use crate::toast::{self, Notifier};
 
-const INSTANCE: &str = "g733-mouse";
+const INSTANCE: &str = "logihub-mouse";
 const POLL: Duration = Duration::from_secs(2);
 const SLEEP_GAP: Duration = Duration::from_secs(10);
 /// Mesmo DPI avisado de novo dentro deste prazo é ignorado (evento + leitura periódica).
 const DEDUPE: Duration = Duration::from_secs(3);
 
-pub const USAGE: &str = "  g733 mouse [status] [--json]  G703: conexão, DPI, níveis, taxa e bateria
-  g733 mouse dpi [valor]        lê ou define o DPI ao vivo (avisa na tela como o G HUB)
-  g733 mouse levels [d1,d2,d3,d4,d5] [--default N] [--shift N]
+pub const USAGE: &str = "  logihub mouse [status] [--json]  G703: conexão, DPI, níveis, taxa e bateria
+  logihub mouse dpi [valor]        lê ou define o DPI ao vivo (avisa na tela como o G HUB)
+  logihub mouse levels [d1,d2,d3,d4,d5] [--default N] [--shift N]
                                 níveis de DPI do botão (0 = nível desligado), gravados no mouse
-  g733 mouse led [off | static <cor> | breathe <cor> | cycle]
+  logihub mouse led [off | static <cor> | breathe <cor> | cycle]
                  [--zone principal|logo|todas] [--brightness 1-100] [--period ms]
                                 LED gravado no perfil (off apaga tudo)
-  g733 mouse buttons            lista o que cada botão faz (normal e G-Shift) e as ações possíveis
-  g733 mouse button <n> <ação> [--shift]
+  logihub mouse buttons            lista o que cada botão faz (normal e G-Shift) e as ações possíveis
+  logihub mouse button <n> <ação> [--shift]
                                 muda um botão (ou vários: n=ação n:shift=ação); ação: left, right, dpi-up, vol-up, disabled, key:ctrl+c ...
-  g733 mouse restore            devolve as cópias de segurança feitas antes da 1ª gravação
+  logihub mouse restore            devolve as cópias de segurança feitas antes da 1ª gravação
   (gravar níveis/LED/restore só funciona com o mouse no CABO; --dry-run mostra o que mudaria)
-  g733 mouse rate [hz]          lê ou define a taxa de relatório
-  g733 mouse battery            bateria
-  g733 mouse info               firmware/features HID++ (para diagnóstico)
-  g733 mouse raw <feature> <fn> [bytes...]
-  g733 mouse toast [dpi]        testa o aviso do Windows sem precisar do mouse
-  g733 mouse watch [--background] | watch stop | watch autostart
+  logihub mouse rate [hz]          lê ou define a taxa de relatório
+  logihub mouse battery            bateria
+  logihub mouse info               firmware/features HID++ (para diagnóstico)
+  logihub mouse raw <feature> <fn> [bytes...]
+  logihub mouse toast [dpi]        testa o aviso do Windows sem precisar do mouse
+  logihub mouse watch [--background] | watch stop | watch autostart
                                 avisa cada troca de DPI (botão do mouse ou programa)
-  g733 mouse install [--no-start] | uninstall
+  logihub mouse install [--no-start] | uninstall
                                 liga/desliga o monitor junto com o Windows
 ";
 
@@ -84,21 +84,21 @@ pub fn run(rest: &[String]) -> i32 {
             return 0;
         }
         "status" | "estado" | "levels" | "niveis" | "níveis" | "led" | "buttons" | "botoes" | "botões" | "button" | "botao" | "botão" | "restore" | "dpi" | "rate" | "taxa" | "battery" | "bateria" | "info" | "raw" => {}
-        // `g733 mouse --json` = status --json
+        // `logihub mouse --json` = status --json
         s if s.starts_with("--") => {
             let mut all = vec!["status".to_string()];
             all.extend(rest.iter().cloned());
             return run(&all);
         }
         other => {
-            eprintln!("g733: subcomando de mouse desconhecido {other:?} (veja g733 help)");
+            eprintln!("logihub: subcomando de mouse desconhecido {other:?} (veja logihub help)");
             return 2;
         }
     }
     let mut m = match Mouse::open() {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("g733: {}", explain(&e));
+            eprintln!("logihub: {}", explain(&e));
             return 1;
         }
     };
@@ -126,7 +126,7 @@ fn finish(r: Result<()>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("g733: {}", explain(&e));
+            eprintln!("logihub: {}", explain(&e));
             1
         }
     }
@@ -396,7 +396,7 @@ fn button(m: &Mouse, args: &[String]) -> Result<()> {
         }
     } else {
         let (Some(n), Some(act)) = (pos.first(), pos.get(1)) else {
-            return Err(Error::msg("uso: g733 mouse button <n> <ação> [--shift]  (veja g733 mouse buttons)"));
+            return Err(Error::msg("uso: logihub mouse button <n> <ação> [--shift]  (veja logihub mouse buttons)"));
         };
         edits.push((parse_n(n)?, shift_flag, Action::parse(act).map_err(Error::msg)?));
     }
@@ -504,7 +504,7 @@ fn info(m: &Mouse) -> Result<()> {
 fn raw(m: &Mouse, args: &[String]) -> Result<()> {
     let parse = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|_| Error::msg(format!("hexadecimal inválido: {s:?}")));
     if args.len() < 2 {
-        return Err(Error::msg("uso: g733 mouse raw <feature> <fn> [bytes...]  (hexadecimal)"));
+        return Err(Error::msg("uso: logihub mouse raw <feature> <fn> [bytes...]  (hexadecimal)"));
     }
     let id = parse(&args[0])? as u16;
     let func = parse(&args[1])? as u8;
@@ -567,7 +567,7 @@ fn watch_command(args: &[String]) -> i32 {
 pub fn watch(background: bool) -> i32 {
     if !crate::watch::single_instance(INSTANCE) {
         if !background {
-            eprintln!("g733: já existe um monitor de mouse rodando");
+            eprintln!("logihub: já existe um monitor de mouse rodando");
         }
         return 1;
     }
@@ -667,7 +667,7 @@ fn say(n: &mut Notifier, name: &str, dpi: u16, background: bool) {
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const RUN_VALUE: &str = "g733-mouse-watch";
+const RUN_VALUE: &str = "logihub-mouse-watch";
 
 #[cfg(windows)]
 pub fn install(no_start: bool) -> Result<()> {
@@ -693,7 +693,7 @@ pub fn install(no_start: bool) -> Result<()> {
             .spawn()
             .map_err(|e| Error::msg(format!("iniciar: {e}")))?;
     }
-    println!("instalado: o aviso de DPI inicia com o Windows (não mova o g733.exe)");
+    println!("instalado: o aviso de DPI inicia com o Windows (não mova o logihub.exe)");
     Ok(())
 }
 
@@ -707,7 +707,7 @@ pub fn uninstall() -> Result<()> {
     if !ok {
         return Err(Error::msg("nada para remover"));
     }
-    println!("removido da inicialização; \"g733 mouse watch stop\" encerra o que estiver rodando");
+    println!("removido da inicialização; \"logihub mouse watch stop\" encerra o que estiver rodando");
     Ok(())
 }
 

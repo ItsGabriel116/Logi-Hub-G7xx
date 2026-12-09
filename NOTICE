@@ -1,0 +1,23 @@
+Logi Hub
+Copyright (c) 2026 ItsGabriel116
+
+Este projeto inclui e se baseia em trabalho de terceiros:
+
+1. g733-control — https://github.com/felipearomani/g733-control
+   Copyright (c) 2026 Felipe Romani. Licença MIT.
+   O protocolo HID++ do fone e a estrutura da CLI são um port em Rust deste projeto.
+   O aviso de copyright e a licença MIT estão no arquivo LICENSE e devem ser mantidos
+   em todas as cópias.
+
+2. Lghub — https://github.com/HolyJoey/Lghub
+   Referência para o processamento Blue VO!CE. Confira a licença do projeto e
+   registre aqui o aviso exigido por ela antes de publicar.
+
+3. HeadsetControl, Solaar e libratbag
+   Fontes de referência do protocolo (a curva de bateria do G633/G733 vem do HeadsetControl).
+   Confira a licença de cada um antes de publicar.
+
+A DLL do Blue VO!CE pertence à Logitech e NÃO é distribuída com este projeto.
+
+Logi Hub não é afiliado, patrocinado nem endossado pela Logitech. Logitech, Logi,
+G HUB, LIGHTSPEED e Blue VO!CE são marcas de seus respectivos donos.
