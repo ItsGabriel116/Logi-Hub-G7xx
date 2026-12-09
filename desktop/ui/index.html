@@ -73,6 +73,7 @@
   </div>
   <nav>
     <button data-page="mouse-sens"><svg class="ic"><use href="#i-gauge"/></svg>Sensibilidade</button>
+    <button data-page="mouse-buttons"><svg class="ic"><use href="#i-mouse"/></svg>Botões</button>
     <button data-page="mouse-light"><svg class="ic"><use href="#i-sun"/></svg>Iluminação</button>
   </nav>
   <div class="profile-card">
@@ -183,6 +184,24 @@
   </div>
   <h3 class="sub">Diagnóstico</h3>
   <pre id="mouse-diagnostic">Aguardando leitura...</pre>
+</section>
+
+<!-- ===== Mouse: botões ===== -->
+<section id="mouse-buttons" class="page">
+  <div class="head">
+    <div><h1>Botões</h1><p>O que cada botão faz. A camada G-Shift vale enquanto você segura o botão configurado como G-Shift.</p></div>
+  </div>
+  <div class="notice wire-note" hidden><b>Conecte o cabo USB para gravar</b><p>Gravar botões na memória do mouse só é liberado pelo cabo. Pelo receptor a gravação pode corromper o perfil e travar o mouse.</p></div>
+  <div class="card">
+    <h3>Botões</h3>
+    <p class="desc">O mouse sempre mantém ao menos um botão com clique esquerdo, para você não ficar sem conseguir clicar.</p>
+    <div id="button-rows"></div>
+  </div>
+  <div class="save-bar">
+    <small id="buttons-note"></small>
+    <button id="buttons-discard" class="secondary">Descartar</button>
+    <button id="buttons-save" class="primary">Salvar no mouse</button>
+  </div>
 </section>
 
 <!-- ===== Mouse: iluminação ===== -->

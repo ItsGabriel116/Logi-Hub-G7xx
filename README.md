@@ -27,6 +27,8 @@ g733 mouse dpi [valor]      lê ou define o DPI ao vivo e mostra o aviso do Wind
 g733 mouse rate [hz]        taxa de relatório
 g733 mouse levels [d1,..,d5] [--default N] [--shift N]   níveis de DPI do botão (gravados no mouse)
 g733 mouse led [off | static <cor> | breathe <cor> | cycle] [--zone principal|logo|todas]
+g733 mouse buttons                                   lista a ação de cada botão (normal e G-Shift)
+g733 mouse button 4 dpi-up [--shift]                muda um botão; vários de uma vez: 4=dpi-up 5:shift=key:ctrl+c
 g733 mouse restore          devolve as cópias feitas antes da 1ª gravação (%APPDATA%\g733\backups\mouse)
 g733 mouse watch [--background]   avisa cada troca de DPI (botão do mouse ou programa)
 g733 mouse install | uninstall    monitor junto com o Windows

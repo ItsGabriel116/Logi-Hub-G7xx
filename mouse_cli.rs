@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::hidpp::{Error, Result};
 use crate::lights::parse_color;
-use crate::mouse::{feature_name, Led, Mouse, DPI_SLOTS, LED_BREATHING, LED_CYCLE, LED_FIXED, LED_SLOTS, LED_ZONES};
+use crate::mouse::{button_name, feature_name, Action, Led, BUTTON_SLOTS, PRESETS, Mouse, DPI_SLOTS, LED_BREATHING, LED_CYCLE, LED_FIXED, LED_SLOTS, LED_ZONES};
 use crate::toast::{self, Notifier};
 
 const INSTANCE: &str = "g733-mouse";
@@ -22,6 +22,9 @@ pub const USAGE: &str = "  g733 mouse [status] [--json]  G703: conexão, DPI, n�
   g733 mouse led [off | static <cor> | breathe <cor> | cycle]
                  [--zone principal|logo|todas] [--brightness 1-100] [--period ms]
                                 LED gravado no perfil (off apaga tudo)
+  g733 mouse buttons            lista o que cada botão faz (normal e G-Shift) e as ações possíveis
+  g733 mouse button <n> <ação> [--shift]
+                                muda um botão (ou vários: n=ação n:shift=ação); ação: left, right, dpi-up, vol-up, disabled, key:ctrl+c ...
   g733 mouse restore            devolve as cópias de segurança feitas antes da 1ª gravação
   (gravar níveis/LED/restore só funciona com o mouse no CABO; --dry-run mostra o que mudaria)
   g733 mouse rate [hz]          lê ou define a taxa de relatório
@@ -80,7 +83,7 @@ pub fn run(rest: &[String]) -> i32 {
             n.finish();
             return 0;
         }
-        "status" | "estado" | "levels" | "niveis" | "níveis" | "led" | "restore" | "dpi" | "rate" | "taxa" | "battery" | "bateria" | "info" | "raw" => {}
+        "status" | "estado" | "levels" | "niveis" | "níveis" | "led" | "buttons" | "botoes" | "botões" | "button" | "botao" | "botão" | "restore" | "dpi" | "rate" | "taxa" | "battery" | "bateria" | "info" | "raw" => {}
         // `g733 mouse --json` = status --json
         s if s.starts_with("--") => {
             let mut all = vec!["status".to_string()];
@@ -105,6 +108,8 @@ pub fn run(rest: &[String]) -> i32 {
         "rate" | "taxa" => rate(&m, &args),
         "levels" | "niveis" | "níveis" => levels(&m, &args),
         "led" => led(&m, &args),
+        "buttons" | "botoes" | "botões" => buttons(&m),
+        "button" | "botao" | "botão" => button(&m, &args),
         "restore" => m.restore_backups().and_then(|n| {
             println!("{n} setor(es) regravado(s)");
             m.active_profile().and_then(|p| m.set_active_profile(p))
@@ -139,9 +144,13 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
             .as_ref()
             .map(|o| o.levels.iter().map(|l| l.to_string()).collect())
             .unwrap_or_default();
+        let mut buttons_json: Vec<String> = Vec::new();
         let (default_slot, shift_slot, leds) = match m.load_profiles() {
             Ok(ps) => match ps.iter().find(|p| Some(p.number) == onboard.as_ref().map(|o| o.profile)) {
-                Some(p) => (
+                Some(p) => {
+                    let count = m.description().map(|d| d.buttons).unwrap_or(0).clamp(0, BUTTON_SLOTS);
+                    buttons_json = (0..count).map(|i| button_json(i, &p.button(i, false), &p.button(i, true))).collect();
+                    (
                     Some(p.default_slot() + 1),
                     Some(p.shift_slot() + 1),
                     (0..LED_SLOTS)
@@ -154,14 +163,15 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
                             )
                         })
                         .collect::<Vec<_>>(),
-                ),
+                    )
+                }
                 None => (None, None, vec![]),
             },
             Err(_) => (None, None, vec![]),
         };
         let rates_s: Vec<String> = rates.iter().map(|r| r.to_string()).collect();
         println!(
-            "{{\"name\":{},\"connection\":{},\"wired\":{},\"dpi\":{},\"dpi_min\":{},\"dpi_max\":{},\"dpi_step\":{},\"levels\":[{}],\"active_level\":{},\"default_level\":{},\"shift_level\":{},\"profile\":{},\"leds\":[{}],\"rate\":{},\"rates\":[{}],\"battery\":{},\"battery_text\":{}}}",
+            "{{\"name\":{},\"connection\":{},\"wired\":{},\"dpi\":{},\"dpi_min\":{},\"dpi_max\":{},\"dpi_step\":{},\"levels\":[{}],\"active_level\":{},\"default_level\":{},\"shift_level\":{},\"profile\":{},\"leds\":[{}],\"buttons\":[{}],\"actions\":[{}],\"rate\":{},\"rates\":[{}],\"battery\":{},\"battery_text\":{}}}",
             json_str(&m.name),
             json_str(&m.connection_text()),
             !m.via_receiver,
@@ -175,6 +185,8 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
             opt(shift_slot),
             opt(onboard.as_ref().map(|o| o.profile)),
             leds.join(","),
+            buttons_json.join(","),
+            PRESETS.iter().map(|(id, text, _)| format!("{{\"id\":{},\"text\":{}}}", json_str(id), json_str(text))).collect::<Vec<_>>().join(","),
             opt(rate),
             rates_s.join(","),
             opt(battery.as_ref().and_then(|b| b.percent)),
@@ -335,6 +347,71 @@ fn levels(m: &Mouse, args: &[String]) -> Result<()> {
     }
     commit(m, p, args)?;
     println!("níveis de DPI gravados no mouse");
+    Ok(())
+}
+
+fn button_json(i: usize, a: &Action, s: &Action) -> String {
+    let one = |x: &Action| {
+        format!("{{\"id\":{},\"text\":{}}}", x.id().map_or("null".to_string(), |v| json_str(&v)), json_str(&x.describe()))
+    };
+    format!("{{\"index\":{},\"name\":{},\"action\":{},\"shift\":{}}}", i + 1, json_str(&button_name(i)), one(a), one(s))
+}
+
+fn button_count(m: &Mouse) -> usize {
+    m.description().map(|d| d.buttons).unwrap_or(0).clamp(1, BUTTON_SLOTS)
+}
+
+fn buttons(m: &Mouse) -> Result<()> {
+    let p = active_profile(m)?;
+    for i in 0..button_count(m) {
+        let (a, s) = (p.button(i, false), p.button(i, true));
+        println!("  {}  {:<22} {:<26} G-Shift: {}", i + 1, button_name(i), a.describe(), s.describe());
+    }
+    println!("\nações: {}, key:<atalho> (ex.: key:ctrl+shift+a)", PRESETS.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
+    Ok(())
+}
+
+fn button(m: &Mouse, args: &[String]) -> Result<()> {
+    let count = button_count(m);
+    let shift_flag = args.iter().any(|a| a == "--shift" || a == "--gshift");
+    let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    // (botão 0-based, G-Shift?, ação). Formas: `<n> <ação> [--shift]` ou vários `n=ação` / `n:shift=ação`.
+    let mut edits: Vec<(usize, bool, Action)> = Vec::new();
+    let parse_n = |t: &str| -> Result<usize> {
+        let n: usize = t.parse().map_err(|_| Error::msg("o botão deve ser um número"))?;
+        if n == 0 || n > count {
+            return Err(Error::msg(format!("este mouse tem {count} botões (1 a {count})")));
+        }
+        Ok(n - 1)
+    };
+    if pos.iter().any(|a| a.contains('=')) {
+        for a in &pos {
+            let (left, act) = a.split_once('=').ok_or_else(|| Error::msg(format!("esperava n=ação, recebi {a:?}")))?;
+            let (n, shifted) = match left.split_once(':') {
+                Some((n, "shift")) => (n, true),
+                Some(_) => return Err(Error::msg("depois de ':' só vale 'shift'")),
+                None => (left, shift_flag),
+            };
+            edits.push((parse_n(n)?, shifted, Action::parse(act).map_err(Error::msg)?));
+        }
+    } else {
+        let (Some(n), Some(act)) = (pos.first(), pos.get(1)) else {
+            return Err(Error::msg("uso: g733 mouse button <n> <ação> [--shift]  (veja g733 mouse buttons)"));
+        };
+        edits.push((parse_n(n)?, shift_flag, Action::parse(act).map_err(Error::msg)?));
+    }
+    let mut p = active_profile(m)?;
+    let had_click = p.has_primary_click(count);
+    for (i, shifted, action) in &edits {
+        p.set_button(*i, *action, *shifted);
+    }
+    if had_click && !p.has_primary_click(count) {
+        return Err(Error::msg("o mouse precisa manter pelo menos um botão com clique esquerdo"));
+    }
+    commit(m, p, args)?;
+    for (i, shifted, action) in &edits {
+        println!("botão {} agora faz: {}{}", i + 1, action.describe(), if *shifted { " (G-Shift)" } else { "" });
+    }
     Ok(())
 }
 

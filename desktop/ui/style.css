@@ -160,3 +160,9 @@ pre[hidden]{display:none}
 .profile-card>small{font-size:12px;color:var(--muted)}
 .profile-card h2{font-size:26px;margin:6px 0 4px;font-weight:700}
 .profile-card p{font-size:11.5px;color:var(--muted);line-height:1.55;margin:0 0 4px}
+
+.button-row{display:grid;grid-template-columns:200px 1fr 1fr;align-items:center;gap:14px;padding:8px 0;font-size:13.5px;color:#aab1bf}
+.button-row.head{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:#6f7787;padding-bottom:2px}
+.button-row select,.button-row input{width:100%;min-width:0}
+.key-record{background:#1b1f28;border:1px solid var(--blue);border-radius:9px;padding:9px 12px;font-size:13.5px;outline:none}
+@media(max-width:760px){.button-row{grid-template-columns:1fr}}

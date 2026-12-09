@@ -456,7 +456,7 @@ pub struct Description {
 pub const KNOWN_FORMAT: u8 = 3;
 const P_BUTTONS: usize = 32;
 const P_SHIFTED_BUTTONS: usize = 96;
-const BUTTON_SLOTS: usize = 16;
+pub const BUTTON_SLOTS: usize = 16;
 
 /// Confere se um setor de perfil lido do mouse tem o layout que este programa conhece.
 /// Gravar com o layout errado corrompe botões e LEDs, então qualquer dúvida recusa.
@@ -664,6 +664,195 @@ impl Profile {
     pub fn set_led(&mut self, i: usize, led: Led) {
         let at = P_LEDS + LED_SIZE * i;
         self.data[at..at + LED_SIZE].copy_from_slice(&led.raw);
+    }
+}
+
+// --- ações dos botões ---------------------------------------------------------------
+
+/// Ação de um botão: 4 bytes como o mouse guarda (0x80 HID, 0x90 especial, 0x00 macro, FFFFFFFF desligado).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Action(pub [u8; 4]);
+
+/// (id usado na linha de comando/UI, texto, bytes)
+pub const PRESETS: &[(&str, &str, [u8; 4])] = &[
+    ("left", "Clique esquerdo", [0x80, 0x01, 0x00, 0x01]),
+    ("right", "Clique direito", [0x80, 0x01, 0x00, 0x02]),
+    ("middle", "Clique do meio", [0x80, 0x01, 0x00, 0x04]),
+    ("back", "Voltar", [0x80, 0x01, 0x00, 0x08]),
+    ("forward", "Avançar", [0x80, 0x01, 0x00, 0x10]),
+    ("scroll-left", "Rolar para a esquerda", [0x90, 0x01, 0, 0]),
+    ("scroll-right", "Rolar para a direita", [0x90, 0x02, 0, 0]),
+    ("dpi-up", "DPI +", [0x90, 0x03, 0, 0]),
+    ("dpi-down", "DPI −", [0x90, 0x04, 0, 0]),
+    ("dpi-cycle", "Alternar DPI", [0x90, 0x05, 0, 0]),
+    ("dpi-default", "DPI padrão", [0x90, 0x06, 0, 0]),
+    ("dpi-shift", "DPI shift (segurar)", [0x90, 0x07, 0, 0]),
+    ("next-profile", "Próximo perfil", [0x90, 0x08, 0, 0]),
+    ("prev-profile", "Perfil anterior", [0x90, 0x09, 0, 0]),
+    ("cycle-profiles", "Alternar perfis", [0x90, 0x0a, 0, 0]),
+    ("gshift", "G-Shift (segurar)", [0x90, 0x0b, 0, 0]),
+    ("vol-up", "Volume +", [0x80, 0x03, 0x00, 0xe9]),
+    ("vol-down", "Volume −", [0x80, 0x03, 0x00, 0xea]),
+    ("mute", "Mudo", [0x80, 0x03, 0x00, 0xe2]),
+    ("play-pause", "Play/Pause", [0x80, 0x03, 0x00, 0xcd]),
+    ("media-next", "Próxima faixa", [0x80, 0x03, 0x00, 0xb5]),
+    ("media-prev", "Faixa anterior", [0x80, 0x03, 0x00, 0xb6]),
+    ("media-stop", "Parar mídia", [0x80, 0x03, 0x00, 0xb7]),
+    ("disabled", "Desativado", [0xFF, 0xFF, 0xFF, 0xFF]),
+];
+
+const MODIFIERS: &[(&str, u8)] = &[
+    ("ctrl", 0x01), ("shift", 0x02), ("alt", 0x04), ("super", 0x08), ("win", 0x08),
+    ("rctrl", 0x10), ("rshift", 0x20), ("altgr", 0x40), ("rsuper", 0x80),
+];
+
+const NAMED_KEYS: &[(&str, u8)] = &[
+    ("enter", 0x28), ("esc", 0x29), ("backspace", 0x2a), ("tab", 0x2b), ("space", 0x2c),
+    ("minus", 0x2d), ("equal", 0x2e), ("insert", 0x49), ("home", 0x4a), ("pageup", 0x4b),
+    ("delete", 0x4c), ("end", 0x4d), ("pagedown", 0x4e), ("right", 0x4f), ("left", 0x50),
+    ("down", 0x51), ("up", 0x52), ("printscreen", 0x46),
+];
+
+fn key_usage(name: &str) -> Option<u8> {
+    let n = name.to_lowercase();
+    if n.len() == 1 {
+        let c = n.as_bytes()[0];
+        return match c {
+            b'a'..=b'z' => Some(0x04 + c - b'a'),
+            b'1'..=b'9' => Some(0x1e + c - b'1'),
+            b'0' => Some(0x27),
+            _ => None,
+        };
+    }
+    if let Some(f) = n.strip_prefix('f').and_then(|d| d.parse::<u8>().ok()) {
+        return match f {
+            1..=12 => Some(0x3a + f - 1),
+            13..=24 => Some(0x68 + f - 13),
+            _ => None,
+        };
+    }
+    NAMED_KEYS.iter().find(|(k, _)| *k == n).map(|(_, u)| *u)
+}
+
+fn key_name(usage: u8) -> String {
+    match usage {
+        0x04..=0x1d => ((b'A' + usage - 0x04) as char).to_string(),
+        0x1e..=0x26 => ((b'1' + usage - 0x1e) as char).to_string(),
+        0x27 => "0".into(),
+        0x3a..=0x45 => format!("F{}", usage - 0x3a + 1),
+        0x68..=0x73 => format!("F{}", usage - 0x68 + 13),
+        _ => NAMED_KEYS
+            .iter()
+            .find(|(_, u)| *u == usage)
+            .map(|(k, _)| {
+                let mut c = k.chars();
+                c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            })
+            .unwrap_or_else(|| format!("tecla 0x{usage:02x}")),
+    }
+}
+
+impl Action {
+    pub const LEFT_CLICK: Action = Action([0x80, 0x01, 0x00, 0x01]);
+
+    pub fn key(modifiers: u8, usage: u8) -> Action {
+        Action([0x80, 0x02, modifiers, usage])
+    }
+
+    /// Aceita um id de `PRESETS` ou um atalho como `key:ctrl+shift+a`.
+    pub fn parse(text: &str) -> std::result::Result<Action, String> {
+        let t = text.trim().to_lowercase();
+        if let Some((_, _, b)) = PRESETS.iter().find(|(id, _, _)| *id == t) {
+            return Ok(Action(*b));
+        }
+        if let Some(combo) = t.strip_prefix("key:").or_else(|| t.strip_prefix("tecla:")) {
+            let mut mods = 0u8;
+            let mut usage = None;
+            for part in combo.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+                if let Some((_, m)) = MODIFIERS.iter().find(|(k, _)| *k == part) {
+                    mods |= m;
+                } else if usage.is_none() {
+                    usage = Some(key_usage(part).ok_or_else(|| format!("tecla desconhecida {part:?}"))?);
+                } else {
+                    return Err("só uma tecla por atalho (o resto são modificadores: ctrl, shift, alt, super)".into());
+                }
+            }
+            return usage.map(|u| Action::key(mods, u)).ok_or_else(|| "faltou a tecla do atalho".to_string());
+        }
+        Err(format!("ação desconhecida {text:?}"))
+    }
+
+    /// Id textual (inverso de `parse`), `None` para macros e ações que o programa não conhece.
+    pub fn id(&self) -> Option<String> {
+        if let Some((id, _, _)) = PRESETS.iter().find(|(_, _, b)| *b == self.0) {
+            return Some((*id).to_string());
+        }
+        if self.0[0] == 0x80 && self.0[1] == 0x02 {
+            let mut parts: Vec<String> = Vec::new();
+            for (k, m) in MODIFIERS.iter().filter(|(k, _)| *k != "win") {
+                if self.0[2] & m != 0 {
+                    parts.push((*k).to_string());
+                }
+            }
+            parts.push(key_name(self.0[3]).to_lowercase());
+            return Some(format!("key:{}", parts.join("+")));
+        }
+        None
+    }
+
+    pub fn describe(&self) -> String {
+        if let Some((_, text, _)) = PRESETS.iter().find(|(_, _, b)| *b == self.0) {
+            return (*text).to_string();
+        }
+        match self.0[0] {
+            0x80 if self.0[1] == 0x02 => {
+                let mut parts: Vec<String> = Vec::new();
+                for (k, m) in MODIFIERS.iter().filter(|(k, _)| *k != "win") {
+                    if self.0[2] & m != 0 {
+                        parts.push((*k).to_string());
+                    }
+                }
+                parts.push(key_name(self.0[3]));
+                format!("Tecla {}", parts.join("+"))
+            }
+            0x80 if self.0[1] == 0x01 => format!("Botão do mouse 0x{:02x}", self.0[3]),
+            0x80 => "Mídia".to_string(),
+            0x90 => "Função especial".to_string(),
+            0x00 => "Macro".to_string(),
+            _ => "Desconhecida".to_string(),
+        }
+    }
+
+    /// Dá para trocar por outra? Macros e ações desconhecidas são preservadas como estão.
+    pub fn is_primary_click(&self) -> bool {
+        self.0 == Action::LEFT_CLICK.0
+    }
+}
+
+pub const BUTTON_NAMES: [&str; 5] = ["Botão esquerdo", "Botão direito", "Botão do meio (roda)", "Voltar", "Avançar"];
+
+pub fn button_name(i: usize) -> String {
+    BUTTON_NAMES.get(i).map(|s| (*s).to_string()).unwrap_or_else(|| format!("Botão {}", i + 1))
+}
+
+impl Profile {
+    fn button_at(shifted: bool, i: usize) -> usize {
+        (if shifted { P_SHIFTED_BUTTONS } else { P_BUTTONS }) + 4 * i
+    }
+
+    pub fn button(&self, i: usize, shifted: bool) -> Action {
+        let at = Self::button_at(shifted, i);
+        Action([self.data[at], self.data[at + 1], self.data[at + 2], self.data[at + 3]])
+    }
+
+    pub fn set_button(&mut self, i: usize, action: Action, shifted: bool) {
+        let at = Self::button_at(shifted, i);
+        self.data[at..at + 4].copy_from_slice(&action.0);
+    }
+
+    /// O mouse precisa manter ao menos um clique esquerdo na camada normal, senão não dá para usá-lo.
+    pub fn has_primary_click(&self, buttons: usize) -> bool {
+        (0..buttons.min(BUTTON_SLOTS)).any(|i| self.button(i, false).is_primary_click())
     }
 }
 
@@ -1141,6 +1330,50 @@ mod tests {
         let l = again[0].led(1);
         assert_eq!((l.effect(), l.color(), l.period(), l.brightness()), (LED_BREATHING, (0, 0x88, 255), 4000, 80));
         assert_eq!(again[0].led(0).effect(), LED_OFF);
+    }
+
+    #[test]
+    fn actions_parse_describe_and_round_trip() {
+        for (id, _, bytes) in PRESETS {
+            let a = Action::parse(id).unwrap();
+            assert_eq!(a.0, *bytes);
+            assert_eq!(a.id().as_deref(), Some(*id));
+        }
+        let k = Action::parse("key:Ctrl+Shift+A").unwrap();
+        assert_eq!(k.0, [0x80, 0x02, 0x03, 0x04]);
+        assert_eq!(k.id().as_deref(), Some("key:ctrl+shift+a"));
+        assert_eq!(k.describe(), "Tecla ctrl+shift+A");
+        assert_eq!(Action::parse("key:f13").unwrap().0, [0x80, 0x02, 0, 0x68]);
+        assert_eq!(Action::parse("key:alt+enter").unwrap().0, [0x80, 0x02, 0x04, 0x28]);
+        assert!(Action::parse("key:ctrl").is_err());
+        assert!(Action::parse("key:a+b").is_err());
+        assert!(Action::parse("voar").is_err());
+        assert_eq!(Action([0, 1, 2, 3]).describe(), "Macro");
+        assert_eq!(Action::LEFT_CLICK.describe(), "Clique esquerdo");
+    }
+
+    #[test]
+    fn edits_buttons_saves_and_keeps_layout_valid() {
+        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("g733-test-cfg"));
+        let (m, _mem) = fake_rw();
+        let mut ps = m.load_profiles().unwrap();
+        ps[0].set_button(0, Action::LEFT_CLICK, false);
+        let before = ps[0].data.clone();
+        ps[0].set_button(3, Action::parse("dpi-up").unwrap(), false);
+        ps[0].set_button(4, Action::parse("key:ctrl+c").unwrap(), true);
+        assert!(ps[0].has_primary_click(5));
+        m.save_profiles(&mut ps).unwrap();
+        let again = m.load_profiles().unwrap();
+        assert_eq!(again[0].button(3, false).id().as_deref(), Some("dpi-up"));
+        assert_eq!(again[0].button(4, true).id().as_deref(), Some("key:ctrl+c"));
+        // só os bytes dos botões (e o CRC) mudaram
+        let changed: Vec<usize> = (0..before.len()).filter(|i| before[*i] != again[0].data[*i]).collect();
+        assert!(changed.iter().all(|i| (44..48).contains(i) || (112..116).contains(i) || *i >= before.len() - 2), "{changed:?}");
+        let mut p = again[0].clone();
+        for i in 0..5 {
+            p.set_button(i, Action::parse("disabled").unwrap(), false);
+        }
+        assert!(!p.has_primary_click(5));
     }
 
     #[test]

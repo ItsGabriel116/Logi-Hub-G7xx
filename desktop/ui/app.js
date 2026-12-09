@@ -33,7 +33,7 @@ function fmtValue(n, unit) {
 
 /* ---------- navegação ---------- */
 const HOME_PAGES = ["home", "settings"];
-const MOUSE_PAGES = ["mouse-sens", "mouse-light"];
+const MOUSE_PAGES = ["mouse-sens", "mouse-buttons", "mouse-light"];
 const loaders = {
   voice: () => { loadVoice(); loadPresets(); },
   effects: loadParams,
@@ -42,6 +42,7 @@ const loaders = {
   lights: loadLights,
   headset: loadHeadset,
   "mouse-sens": loadMouse,
+  "mouse-buttons": loadMouse,
   "mouse-light": loadMouse,
 };
 function go(page) {
@@ -506,6 +507,7 @@ async function loadMouse() {
     $("#mouse-led-off").disabled = !m.wired;
     $("#mouse-diagnostic").textContent = JSON.stringify(m, null, 2);
     renderZones();
+    initButtons();
     $("#mouse-status").textContent = "Conectado"; $("#mouse-status").className = "state ok";
   } catch (e) {
     $("#mouse-diagnostic").textContent = String(e);
@@ -569,6 +571,94 @@ $("#levels-save").onclick = async () => {
     await mouseCli(["levels", draft.levels.join(","), "--default", String(draft.def + 1), "--shift", String(draft.shift + 1)]);
     toast("Níveis gravados no mouse"); loadMouse();
   } catch (e) { toast(String(e)); }
+};
+
+/* --- botões --- */
+let btnDraft = null;
+const KEY_NAMES = { Enter: "enter", Escape: "esc", Backspace: "backspace", Tab: "tab", Space: "space", Minus: "minus", Equal: "equal", Insert: "insert", Home: "home", PageUp: "pageup", Delete: "delete", End: "end", PageDown: "pagedown", ArrowRight: "right", ArrowLeft: "left", ArrowDown: "down", ArrowUp: "up", PrintScreen: "printscreen" };
+function keyFromEvent(e) {
+  const c = e.code;
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(c)) return c.slice(5);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(c)) return c.toLowerCase();
+  return KEY_NAMES[c] || null;
+}
+function initButtons() {
+  const m = mouseData;
+  btnDraft = (m.buttons || []).map(b => ({ a: b.action.id, s: b.shift.id }));
+  renderButtons();
+}
+function buttonsDirty() {
+  const m = mouseData; if (!m || !btnDraft) return false;
+  return (m.buttons || []).some((b, i) => btnDraft[i].a !== b.action.id || btnDraft[i].s !== b.shift.id);
+}
+function markButtonsDirty() {
+  const d = buttonsDirty(), wired = !!mouseData?.wired;
+  $("#buttons-save").disabled = !d || !wired; $("#buttons-discard").disabled = !d;
+  $("#buttons-note").textContent = d ? (wired ? "Alterações ainda não gravadas no mouse." : "Conecte o cabo USB para gravar.") : "";
+}
+function actionSelect(b, current, onPick) {
+  const sel = document.createElement("select");
+  const known = (mouseData.actions || []).some(x => x.id === current.id) || (current.id || "").startsWith("key:");
+  let html = "";
+  if (!known) html += '<option value="__keep">' + esc(current.text) + " (mantida)</option>";
+  html += (mouseData.actions || []).map(x => '<option value="' + x.id + '">' + esc(x.text) + "</option>").join("");
+  if ((current.id || "").startsWith("key:")) html += '<option value="' + esc(current.id) + '">Atalho ' + esc(current.id.slice(4)) + "</option>";
+  html += '<option value="__record">Atalho de teclado…</option>';
+  sel.innerHTML = html;
+  sel.value = current.id || "__keep";
+  sel.onchange = () => {
+    if (sel.value === "__record") return recordKey(sel, current, onPick);
+    onPick(sel.value === "__keep" ? current.id : sel.value);
+  };
+  return sel;
+}
+function recordKey(sel, current, onPick) {
+  const input = document.createElement("input");
+  input.className = "key-record"; input.readOnly = true; input.placeholder = "Pressione o atalho…";
+  sel.replaceWith(input); input.focus();
+  const done = id => { input.removeEventListener("keydown", onKey); onPick(id); renderButtons(); };
+  const onKey = e => {
+    e.preventDefault();
+    if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey) return done(current.id);
+    if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(e.key)) return;
+    const k = keyFromEvent(e);
+    if (!k) { input.value = "Tecla não suportada"; return; }
+    const mods = [e.ctrlKey && "ctrl", e.shiftKey && "shift", e.altKey && "alt", e.metaKey && "super"].filter(Boolean);
+    done("key:" + [...mods, k].join("+"));
+  };
+  input.addEventListener("keydown", onKey);
+  input.onblur = () => { if (input.isConnected) renderButtons(); };
+}
+function renderButtons() {
+  const m = mouseData, box = $("#button-rows"); if (!m || !btnDraft) return;
+  box.innerHTML = "";
+  if (!(m.buttons || []).length) {
+    box.innerHTML = '<p class="desc">Não consegui ler os botões do perfil do mouse (ele precisa estar conectado e usar a memória interna).</p>';
+    markButtonsDirty(); return;
+  }
+  const head = document.createElement("div");
+  head.className = "button-row head"; head.innerHTML = "<span></span><span>Normal</span><span>G-Shift</span>";
+  box.appendChild(head);
+  m.buttons.forEach((b, i) => {
+    const row = document.createElement("div"); row.className = "button-row";
+    const name = document.createElement("span"); name.textContent = b.name; row.appendChild(name);
+    const cur = (v, orig) => v === orig.id ? orig : { id: v, text: (m.actions.find(x => x.id === v) || {}).text || String(v).replace("key:", "Atalho ") };
+    row.appendChild(actionSelect(b, cur(btnDraft[i].a, b.action), v => { btnDraft[i].a = v; markButtonsDirty(); }));
+    row.appendChild(actionSelect(b, cur(btnDraft[i].s, b.shift), v => { btnDraft[i].s = v; markButtonsDirty(); }));
+    box.appendChild(row);
+  });
+  markButtonsDirty();
+}
+$("#buttons-discard").onclick = loadMouse;
+$("#buttons-save").onclick = async () => {
+  const m = mouseData, args = ["button"];
+  m.buttons.forEach((b, i) => {
+    if (btnDraft[i].a !== b.action.id && btnDraft[i].a) args.push((i + 1) + "=" + btnDraft[i].a);
+    if (btnDraft[i].s !== b.shift.id && btnDraft[i].s) args.push((i + 1) + ":shift=" + btnDraft[i].s);
+  });
+  if (args.length === 1) return;
+  try { await mouseCli(args); toast("Botões gravados no mouse"); loadMouse(); } catch (e) { toast(String(e)); }
 };
 
 /* --- DPI ao vivo e taxa --- */
