@@ -1,4 +1,4 @@
-# g733 (Rust) — controle do Logitech G733 sem G HUB, para Windows
+# Programa em Rust para controle do Logitech G703 e G733 sem G HUB, para Windows.
 
 Port em Rust (somente linha de comando) do projeto
 [felipearomani/g733-control](https://github.com/felipearomani/g733-control)
