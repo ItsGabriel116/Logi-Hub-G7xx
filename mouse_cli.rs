@@ -23,6 +23,7 @@ pub const USAGE: &str = "  g733 mouse [status] [--json]  G703: conexão, DPI, n�
                  [--zone principal|logo|todas] [--brightness 1-100] [--period ms]
                                 LED gravado no perfil (off apaga tudo)
   g733 mouse restore            devolve as cópias de segurança feitas antes da 1ª gravação
+  (gravar níveis/LED/restore só funciona com o mouse no CABO; --dry-run mostra o que mudaria)
   g733 mouse rate [hz]          lê ou define a taxa de relatório
   g733 mouse battery            bateria
   g733 mouse info               firmware/features HID++ (para diagnóstico)
@@ -91,13 +92,14 @@ pub fn run(rest: &[String]) -> i32 {
             return 2;
         }
     }
-    let m = match Mouse::open() {
+    let mut m = match Mouse::open() {
         Ok(m) => m,
         Err(e) => {
             eprintln!("g733: {}", explain(&e));
             return 1;
         }
     };
+    m.allow_wireless = args.iter().any(|a| a == "--allow-wireless");
     let result = match sub.as_str() {
         "dpi" => dpi(&m, &args),
         "rate" | "taxa" => rate(&m, &args),
@@ -159,9 +161,10 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
         };
         let rates_s: Vec<String> = rates.iter().map(|r| r.to_string()).collect();
         println!(
-            "{{\"name\":{},\"connection\":{},\"dpi\":{},\"dpi_min\":{},\"dpi_max\":{},\"dpi_step\":{},\"levels\":[{}],\"active_level\":{},\"default_level\":{},\"shift_level\":{},\"profile\":{},\"leds\":[{}],\"rate\":{},\"rates\":[{}],\"battery\":{},\"battery_text\":{}}}",
+            "{{\"name\":{},\"connection\":{},\"wired\":{},\"dpi\":{},\"dpi_min\":{},\"dpi_max\":{},\"dpi_step\":{},\"levels\":[{}],\"active_level\":{},\"default_level\":{},\"shift_level\":{},\"profile\":{},\"leds\":[{}],\"rate\":{},\"rates\":[{}],\"battery\":{},\"battery_text\":{}}}",
             json_str(&m.name),
             json_str(&m.connection_text()),
+            !m.via_receiver,
             opt(dpi),
             opt(range.as_ref().map(|r| r.low)),
             opt(range.as_ref().map(|r| r.high)),
@@ -237,17 +240,44 @@ fn active_profile(m: &Mouse) -> Result<crate::mouse::Profile> {
         .ok_or_else(|| Error::msg(format!("perfil {number} não encontrado na memória do mouse")))
 }
 
-/// Grava o perfil e manda o mouse recarregá-lo.
-fn commit(m: &Mouse, p: crate::mouse::Profile) -> Result<()> {
+/// Bytes que mudam entre dois setores, como "0x0003-0x0004, 0x00d0".
+fn diff_text(before: &[u8], after: &[u8]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < before.len().min(after.len()) {
+        if before[i] != after[i] {
+            let start = i;
+            while i + 1 < before.len().min(after.len()) && before[i + 1] != after[i + 1] {
+                i += 1;
+            }
+            out.push(if start == i { format!("0x{start:04x}") } else { format!("0x{start:04x}-0x{i:04x}") });
+        }
+        i += 1;
+    }
+    out.join(", ")
+}
+
+/// Grava o perfil na memória do mouse (só pelo cabo) e manda o mouse recarregá-lo.
+fn commit(m: &Mouse, p: crate::mouse::Profile, args: &[String]) -> Result<()> {
     let number = p.number;
     let mut all = m.load_profiles()?;
-    match all.iter_mut().find(|x| x.number == number) {
-        Some(slot) => slot.data = p.data,
-        None => return Err(Error::msg("perfil sumiu da memória do mouse")),
+    let Some(slot) = all.iter_mut().find(|x| x.number == number) else {
+        return Err(Error::msg("perfil sumiu da memória do mouse"));
+    };
+    let original = slot.data.clone();
+    slot.data = p.data;
+    if args.iter().any(|a| a == "--dry-run") {
+        println!("simulação, nada foi gravado. Bytes do perfil {number} que mudariam: {}", diff_text(&original, &slot.data));
+        return Ok(());
     }
     m.save_profiles(&mut all)?;
-    m.use_onboard_mode().ok();
-    m.set_active_profile(number)
+    // Só recarrega se o mouse já roda a própria memória; não troco o modo dele.
+    if m.is_onboard_mode().unwrap_or(false) {
+        m.set_active_profile(number)?;
+    } else {
+        println!("aviso: o mouse está em modo host (outro programa o controla); o perfil gravado vale quando ele voltar ao modo memória");
+    }
+    Ok(())
 }
 
 fn levels(m: &Mouse, args: &[String]) -> Result<()> {
@@ -303,7 +333,7 @@ fn levels(m: &Mouse, args: &[String]) -> Result<()> {
     if lv[p.default_slot()] == 0 || lv[p.shift_slot()] == 0 {
         return Err(Error::msg("os níveis padrão e shift precisam estar ligados"));
     }
-    commit(m, p)?;
+    commit(m, p, args)?;
     println!("níveis de DPI gravados no mouse");
     Ok(())
 }
@@ -360,7 +390,7 @@ fn led(m: &Mouse, args: &[String]) -> Result<()> {
     for z in &zones {
         p.set_led(*z, new);
     }
-    commit(m, p)?;
+    commit(m, p, args)?;
     println!("LED gravado no mouse ({})", new.effect_name());
     Ok(())
 }
@@ -378,6 +408,14 @@ fn rate(m: &Mouse, args: &[String]) -> Result<()> {
 
 fn info(m: &Mouse) -> Result<()> {
     println!("{}  (046d:{:04x}, {})", m.name, m.pid, m.connection_text());
+    if let Ok(d) = m.description() {
+        println!(
+            "Memória de perfis: formato {} ({}), {} perfis ({} de fábrica), {} botões, setor de {} bytes",
+            d.format,
+            if d.format == crate::mouse::KNOWN_FORMAT { "conhecido, gravação liberada pelo cabo" } else { "DESCONHECIDO, gravação bloqueada" },
+            d.profiles, d.rom_profiles, d.buttons, d.sector_size
+        );
+    }
     println!("\nFeatures HID++");
     let (features, err) = m.features();
     for f in &features {
@@ -496,6 +534,10 @@ pub fn watch(background: bool) -> i32 {
                     continue;
                 }
             }
+        }
+        if crate::mouse::write_in_progress() {
+            sleep(Duration::from_millis(300)); // outro processo grava na memória do mouse: não interferir
+            continue;
         }
         let m = mouse.as_ref().unwrap();
         let name = short_name(&m.name);

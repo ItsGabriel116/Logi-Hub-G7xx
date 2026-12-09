@@ -311,6 +311,7 @@ fn lights(h: &Headset, a: &Args) -> Result<()> {
     let targets = pick_zones(&zones, a.flags.get("zone").map(String::as_str).unwrap_or(""))?;
     let persist = !a.flags.contains_key("temp");
     let mut applied = 0;
+    let mut chosen: Vec<(u8, Light)> = Vec::new();
     for z in &targets {
         if !z.supports(effect) {
             println!("{:<7} não suporta {}, ignorando", z.name(), effect.label());
@@ -318,10 +319,15 @@ fn lights(h: &Headset, a: &Args) -> Result<()> {
         }
         h.set_light(z.index, &l, persist).map_err(|e| Error::msg(format!("{}: {e}", z.name())))?;
         applied += 1;
+        chosen.push((z.index, l));
         println!("{:<7} {}", z.name(), l);
     }
     if applied == 0 {
         return Err(Error::msg("nenhuma zona foi alterada"));
+    }
+    // Guarda a escolha: o monitor (`watch`) a reaplica depois de atualizações e religamentos.
+    if let Err(e) = crate::lights::save_lights(&chosen) {
+        eprintln!("aviso: não consegui salvar a iluminação escolhida: {e}");
     }
     if persist {
         println!("(gravado na memória do fone)");

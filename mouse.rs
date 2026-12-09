@@ -241,12 +241,14 @@ pub struct Mouse {
     pub pid: u16,
     /// `true` se está ligado pelo receptor (endereço 1-6) e não pelo cabo.
     pub via_receiver: bool,
+    /// Libera gravar na memória do mouse pelo receptor (`--allow-wireless`). Não recomendado.
+    pub allow_wireless: bool,
 }
 
 impl Mouse {
     /// Monta um `Mouse` sobre um `Device` já aberto (testes e `open`).
     pub fn from_device(dev: Device, name: String, pid: u16, via_receiver: bool) -> Self {
-        Mouse { dev, name, pid, via_receiver }
+        Mouse { dev, name, pid, via_receiver, allow_wireless: false }
     }
 
     /// Procura um G703: primeiro pelo cabo, depois nos receptores LIGHTSPEED.
@@ -365,14 +367,25 @@ impl Mouse {
 
     // --- perfis na memória (0x8100), só leitura ---------------------------------------
 
-    /// Tamanho de um setor de perfil.
-    fn sector_size(&self) -> Result<usize> {
+    /// Descrição da memória de perfis (0x8100 fn 0).
+    pub fn description(&self) -> Result<Description> {
         let r = self.call(FEAT_ONBOARD, 0, &[])?;
         let size = usize::from(u16::from_be_bytes([r[7], r[8]]));
         if !(CHUNK..=1024).contains(&size) {
             return Err(Error::msg(format!("tamanho de setor inesperado: {size}")));
         }
-        Ok(size)
+        Ok(Description {
+            format: r[1],
+            profiles: usize::from(r[3]),
+            rom_profiles: usize::from(r[4]),
+            buttons: usize::from(r[5]),
+            sector_size: size,
+        })
+    }
+
+    /// Tamanho de um setor de perfil.
+    fn sector_size(&self) -> Result<usize> {
+        Ok(self.description()?.sector_size)
     }
 
     fn read_sector(&self, sector: u16, size: usize) -> Result<Vec<u8>> {
@@ -428,6 +441,92 @@ impl Mouse {
 }
 
 // --- edição de perfis ---------------------------------------------------------------
+
+/// Parâmetros da memória de perfis do mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Description {
+    /// Formato do perfil (byte 1). O layout de `Profile` só vale para o formato 3.
+    pub format: u8,
+    pub profiles: usize,
+    pub rom_profiles: usize,
+    pub buttons: usize,
+    pub sector_size: usize,
+}
+
+pub const KNOWN_FORMAT: u8 = 3;
+const P_BUTTONS: usize = 32;
+const P_SHIFTED_BUTTONS: usize = 96;
+const BUTTON_SLOTS: usize = 16;
+
+/// Confere se um setor de perfil lido do mouse tem o layout que este programa conhece.
+/// Gravar com o layout errado corrompe botões e LEDs, então qualquer dúvida recusa.
+pub fn check_layout(format: u8, data: &[u8], range: &DpiRange) -> std::result::Result<(), String> {
+    if format != KNOWN_FORMAT {
+        return Err(format!("formato de perfil {format} (só o formato {KNOWN_FORMAT} é conhecido)"));
+    }
+    if data.len() < P_LEDS + LED_SIZE * LED_SLOTS + 2 {
+        return Err(format!("setor de {} bytes é pequeno demais", data.len()));
+    }
+    if !crc_ok(data) {
+        return Err("o CRC do perfil lido não confere".into());
+    }
+    if !(data[0] == 0xFF || (1..=8).contains(&data[0])) {
+        return Err(format!("taxa de relatório inválida no perfil ({})", data[0]));
+    }
+    for (name, at) in [("DPI padrão", P_DEFAULT_DPI), ("DPI shift", P_SHIFT_DPI)] {
+        if usize::from(data[at]) >= DPI_SLOTS {
+            return Err(format!("{name} aponta para o nível {}", data[at]));
+        }
+    }
+    for (i, level) in profile_dpi_levels(data).iter().enumerate() {
+        let raw = u16::from_le_bytes([data[P_DPI + 2 * i], data[P_DPI + 2 * i + 1]]);
+        let ok = *level == 0 || raw == 0xFFFF || if range.values.is_empty() { (range.low..=range.high).contains(level) } else { range.values.contains(level) };
+        if !ok {
+            return Err(format!("nível de DPI {} fora da faixa do sensor ({level})", i + 1));
+        }
+    }
+    for (base, label) in [(P_BUTTONS, "botão"), (P_SHIFTED_BUTTONS, "botão G-Shift")] {
+        for i in 0..BUTTON_SLOTS {
+            let kind = data[base + 4 * i];
+            if !matches!(kind, 0x00 | 0x80 | 0x90 | 0xFF) {
+                return Err(format!("{label} {} com ação desconhecida (0x{kind:02x})", i + 1));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn lock_path() -> std::path::PathBuf {
+    crate::voice::config_dir().join("mouse-write.lock")
+}
+
+/// `true` enquanto outro processo grava na memória do mouse (o monitor de DPI espera).
+pub fn write_in_progress() -> bool {
+    std::fs::metadata(lock_path())
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map_or(false, |age| age < Duration::from_secs(120))
+}
+
+struct WriteLock;
+
+impl WriteLock {
+    fn take() -> WriteLock {
+        let path = lock_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, b"1");
+        WriteLock
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(lock_path());
+    }
+}
 
 const P_SHIFT_DPI: usize = 2;
 const P_LEDS: usize = 208;
@@ -588,9 +687,10 @@ impl Mouse {
         self.call(FEAT_ONBOARD, 3, &[0, number]).map(|_| ())
     }
 
-    /// Liga o modo "memória do mouse" (os botões de DPI/perfil passam a valer sozinhos).
-    pub fn use_onboard_mode(&self) -> Result<()> {
-        self.call(FEAT_ONBOARD, 1, &[1]).map(|_| ())
+    /// `true` se o mouse roda os perfis da própria memória (modo 1); em modo host (2) um
+    /// programa como o G HUB comanda DPI e LED e o perfil gravado só vale depois.
+    pub fn is_onboard_mode(&self) -> Result<bool> {
+        Ok(self.call(FEAT_ONBOARD, 2, &[])?[0] == 1)
     }
 
     /// Lê o diretório e todos os perfis. Sem diretório válido o mouse roda os de fábrica
@@ -634,19 +734,42 @@ impl Mouse {
         }
     }
 
-    /// Grava um setor (com o CRC no fim) e confere lendo de volta.
+    /// Gravar na flash do mouse só é permitido pelo cabo: o receptor perde pacotes, e um pedaço
+    /// perdido ou repetido no meio da gravação deixa o perfil corrompido.
+    fn require_cable(&self) -> Result<()> {
+        if self.via_receiver && !self.allow_wireless {
+            return Err(Error::msg(
+                "para gravar na memória do mouse conecte o cabo USB (pelo receptor a gravação pode corromper o perfil e travar o mouse)",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Grava um setor (com o CRC no fim) e confere lendo de volta. Se algo falhar no meio,
+    /// fecha a sessão de escrita para o mouse não ficar esperando dados.
     fn write_sector(&self, sector: u16, data: &[u8]) -> Result<Vec<u8>> {
         let data = with_crc(data);
         let len = data.len() as u16;
         self.call(FEAT_ONBOARD, 6, &[(sector >> 8) as u8, sector as u8, 0, 0, (len >> 8) as u8, len as u8])?;
-        for chunk in data.chunks(CHUNK) {
-            let mut block = [0xFFu8; CHUNK];
-            block[..chunk.len()].copy_from_slice(chunk);
-            self.call(FEAT_ONBOARD, 7, &block)?;
+        let sent: Result<()> = (|| {
+            for chunk in data.chunks(CHUNK) {
+                let mut block = [0xFFu8; CHUNK];
+                block[..chunk.len()].copy_from_slice(chunk);
+                self.call(FEAT_ONBOARD, 7, &block)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = sent {
+            let _ = self.call(FEAT_ONBOARD, 8, &[]);
+            return Err(Error::msg(format!(
+                "a gravação do setor 0x{sector:04x} foi interrompida ({e}); conecte o cabo e rode \"g733 mouse restore\""
+            )));
         }
         self.call(FEAT_ONBOARD, 8, &[])?;
         if self.read_sector(sector, data.len())? != data {
-            return Err(Error::msg(format!("o setor 0x{sector:04x} não voltou igual ao gravado")));
+            return Err(Error::msg(format!(
+                "o setor 0x{sector:04x} não voltou igual ao gravado; conecte o cabo e rode \"g733 mouse restore\""
+            )));
         }
         Ok(data)
     }
@@ -654,7 +777,17 @@ impl Mouse {
     /// Grava os perfis alterados (e o diretório, se mudar). A primeira gravação guarda uma cópia
     /// de cada setor tocado em `%APPDATA%\g733\backups\mouse` (use `g733 mouse restore`).
     pub fn save_profiles(&self, profiles: &mut [Profile]) -> Result<()> {
-        let size = self.sector_size()?;
+        self.require_cable()?;
+        let desc = self.description()?;
+        let range = self.dpi_range().unwrap_or_default();
+        for p in profiles.iter() {
+            check_layout(desc.format, &p.original, &range)
+                .map_err(|why| Error::msg(format!("não vou gravar: o perfil {} do mouse não bate com o layout conhecido ({why})", p.number)))?;
+            check_layout(desc.format, &with_crc(&p.data), &range)
+                .map_err(|why| Error::msg(format!("não vou gravar: a edição do perfil {} ficou inválida ({why})", p.number)))?;
+        }
+        let _lock = WriteLock::take();
+        let size = desc.sector_size;
         let directory = self.read_sector(DIRECTORY, size)?;
         let directory_valid = crc_ok(&directory);
         self.backup(DIRECTORY, &directory);
@@ -688,6 +821,8 @@ impl Mouse {
 
     /// Grava de volta as cópias feitas antes da primeira alteração. Devolve quantos setores.
     pub fn restore_backups(&self) -> Result<usize> {
+        self.require_cable()?;
+        let _lock = WriteLock::take();
         let mut files: Vec<(u16, Vec<u8>)> = Vec::new();
         for entry in std::fs::read_dir(backup_dir()).map_err(|_| Error::msg("não há cópias de segurança deste mouse"))? {
             let entry = entry.map_err(|e| Error::msg(e.to_string()))?;
@@ -784,11 +919,13 @@ mod tests {
 
     fn sector_with(levels: [u16; 5], default_slot: u8) -> Vec<u8> {
         let mut s = vec![0xFFu8; 255];
+        s[0] = 1;
         s[P_DEFAULT_DPI] = default_slot;
+        s[P_SHIFT_DPI] = 0;
         for (i, l) in levels.iter().enumerate() {
             s[P_DPI + 2 * i..P_DPI + 2 * i + 2].copy_from_slice(&l.to_le_bytes());
         }
-        s
+        with_crc(&s)
     }
 
     #[test]
@@ -855,7 +992,7 @@ mod tests {
                     _ => vec![],
                 },
                 4 => match func {
-                    0 => vec![1, 1, 3, 5, 1, 16, 0, 0, 255],
+                    0 => vec![1, 3, 3, 5, 1, 16, 0, 0, 255],
                     4 => vec![0, 1],
                     11 => vec![1],
                     5 => {
@@ -950,7 +1087,8 @@ mod tests {
                     let id = (u16::from(req[4]) << 8) | u16::from(req[5]);
                     vec![if id == FEAT_ONBOARD { 4 } else { 0 }, 0, 0]
                 }
-                (4, 0) => vec![1, 1, 1, 1, 1, 16, 0, 0, 255],
+                (4, 0) => vec![1, 3, 1, 1, 1, 16, 0, 0, 255],
+                (4, 2) => vec![1],
                 (4, 4) => vec![0, 1],
                 (4, 5) => {
                     let sector = (u16::from(req[4]) << 8) | u16::from(req[5]);
@@ -1010,5 +1148,38 @@ mod tests {
         assert_eq!(Led::build(LED_FIXED, (1, 2, 3), 0, 0).raw[..5], [1, 1, 2, 3, 0]);
         assert_eq!(Led::build(LED_CYCLE, (0, 0, 0), 10000, 50).raw[..9], [3, 0, 0, 0, 0, 0, 0x27, 0x10, 50]);
         assert_eq!(Led::build(LED_BREATHING, (9, 8, 7), 3000, 100).raw[..8], [0x0A, 9, 8, 7, 0x0B, 0xB8, 0, 100]);
+    }
+
+    #[test]
+    fn layout_check_accepts_good_and_rejects_unknown() {
+        let range = DpiRange { values: vec![], low: 200, high: 12000, step: 50 };
+        let good = sector_with([800, 1600, 3200, 0, 0], 0);
+        assert!(check_layout(3, &good, &range).is_ok());
+        assert!(check_layout(1, &good, &range).unwrap_err().contains("formato"));
+        let mut bad_button = good.clone();
+        bad_button[P_BUTTONS] = 0x42;
+        let bad_button = with_crc(&bad_button);
+        assert!(check_layout(3, &bad_button, &range).unwrap_err().contains("botão"));
+        let out_of_range = sector_with([800, 30000, 0, 0, 0], 0);
+        assert!(check_layout(3, &out_of_range, &range).unwrap_err().contains("faixa"));
+        let mut no_crc = good.clone();
+        no_crc[10] ^= 1;
+        assert!(check_layout(3, &no_crc, &range).unwrap_err().contains("CRC"));
+    }
+
+    #[test]
+    fn refuses_flash_writes_through_the_receiver_and_wrong_formats() {
+        std::env::set_var("XDG_CONFIG_HOME", std::env::temp_dir().join("g733-test-cfg"));
+        let (mut m, mem) = fake_rw();
+        let before = mem.borrow().clone();
+        let mut ps = m.load_profiles().unwrap();
+        ps[0].set_dpi(0, 1000);
+        m.via_receiver = true;
+        let err = m.save_profiles(&mut ps).unwrap_err().to_string();
+        assert!(err.contains("cabo"), "{err}");
+        assert_eq!(*mem.borrow(), before, "nada foi gravado");
+        assert!(m.restore_backups().is_err());
+        m.via_receiver = false;
+        assert!(m.save_profiles(&mut ps).is_ok());
     }
 }

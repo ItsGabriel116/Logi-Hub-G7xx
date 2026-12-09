@@ -182,6 +182,74 @@ impl fmt::Display for Light {
     }
 }
 
+// --- iluminação escolhida, guardada em disco ----------------------------------------------
+//
+// O `watch` reaplica a iluminação quando o fone volta. Antes ele só capturava o que o fone
+// mostrava ao iniciar; depois de atualizar o programa (ou reiniciar o monitor com o fone já
+// resetado) ele capturava o padrão de fábrica e a escolha se perdia. Agora a última escolha fica
+// em `lights.txt` e o monitor a lê de lá.
+
+/// Arquivo com a última iluminação escolhida pelo usuário.
+pub fn saved_path() -> std::path::PathBuf {
+    crate::voice::config_dir().join("lights.txt")
+}
+
+/// Uma linha por zona: `zone=1 effect=3 color=00B6FF period=4000 brightness=100`.
+pub fn format_saved(lights: &[(u8, Light)]) -> String {
+    let mut out = String::new();
+    for (zone, l) in lights {
+        out.push_str(&format!(
+            "zone={zone} effect={} color={:02X}{:02X}{:02X} period={} brightness={}\n",
+            l.effect.0, l.color.r, l.color.g, l.color.b, l.period_ms, l.brightness
+        ));
+    }
+    out
+}
+
+/// Lê o texto de `format_saved`; linhas inválidas são ignoradas.
+pub fn parse_saved(text: &str) -> Vec<(u8, Light)> {
+    let mut out = Vec::new();
+    'lines: for line in text.lines() {
+        let (mut zone, mut effect, mut color, mut period, mut bright) = (None, None, None, None, None);
+        for part in line.split_whitespace() {
+            let Some((k, v)) = part.split_once('=') else { continue 'lines };
+            match k {
+                "zone" => zone = v.parse::<u8>().ok(),
+                "effect" => effect = v.parse::<u16>().ok(),
+                "color" => color = parse_color(v).ok(),
+                "period" => period = v.parse::<i32>().ok(),
+                "brightness" => bright = v.parse::<i32>().ok(),
+                _ => {}
+            }
+        }
+        if let (Some(zone), Some(effect), Some(period), Some(brightness)) = (zone, effect, period, bright) {
+            out.push((zone, Light { effect: Effect(effect), color: color.unwrap_or_default(), period_ms: period, brightness }));
+        }
+    }
+    out
+}
+
+pub fn load_saved() -> Vec<(u8, Light)> {
+    std::fs::read_to_string(saved_path()).map(|t| parse_saved(&t)).unwrap_or_default()
+}
+
+/// Guarda `updates` por cima do que já estava salvo (zonas não citadas permanecem).
+pub fn save_lights(updates: &[(u8, Light)]) -> std::io::Result<()> {
+    let mut all = load_saved();
+    for (zone, light) in updates {
+        match all.iter_mut().find(|(z, _)| z == zone) {
+            Some(slot) => slot.1 = *light,
+            None => all.push((*zone, *light)),
+        }
+    }
+    all.sort_by_key(|(z, _)| *z);
+    let path = saved_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, format_saved(&all))
+}
+
 /// Monta o bloco de 10 bytes de parâmetros do setZoneEffect.
 pub fn encode_light(l: &Light) -> [u8; 10] {
     let mut p = [0u8; 10];
@@ -487,5 +555,19 @@ mod tests {
         s.color = Rgb { r: 200, g: 100, b: 0 };
         s.brightness = 50;
         assert_eq!(&encode_light(&s)[..3], &[100, 50, 0]);
+    }
+
+    #[test]
+    fn saved_lights_round_trip() {
+        let lights = vec![
+            (0u8, Light { effect: Effect::OFF, color: Rgb::default(), period_ms: 4000, brightness: 100 }),
+            (1u8, Light { effect: Effect::BREATHE, color: Rgb { r: 0, g: 0xB6, b: 0xFF }, period_ms: 5000, brightness: 70 }),
+        ];
+        let text = format_saved(&lights);
+        let back = parse_saved(&text);
+        assert_eq!(back.len(), 2);
+        assert_eq!((back[0].0, back[0].1.effect), (0, Effect::OFF));
+        assert_eq!((back[1].1.color, back[1].1.period_ms, back[1].1.brightness), (Rgb { r: 0, g: 0xB6, b: 0xFF }, 5000, 70));
+        assert!(parse_saved("lixo\nzone=1 effect=x").is_empty());
     }
 }

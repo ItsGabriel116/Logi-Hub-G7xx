@@ -1,4 +1,4 @@
-// G733 Control — interface. Fala com o backend pelos comandos Tauri (run_cli, start_audio, ...).
+// Logi Hub — interface. Fala com o backend pelos comandos Tauri (run_cli, start_audio, ...).
 const invoke = window.__TAURI__.core.invoke;
 const $  = s => document.querySelector(s);          // UM elemento (ou null)
 const $$ = s => [...document.querySelectorAll(s)];  // LISTA de elementos
@@ -502,6 +502,8 @@ async function loadMouse() {
     if (m.rate) rate.value = m.rate;
     $("#mouse-battery").textContent = m.battery_text || "—";
     $("#mouse-conn").textContent = m.connection;
+    $$(".wire-note").forEach(n => n.hidden = !!m.wired);
+    $("#mouse-led-off").disabled = !m.wired;
     $("#mouse-diagnostic").textContent = JSON.stringify(m, null, 2);
     renderZones();
     $("#mouse-status").textContent = "Conectado"; $("#mouse-status").className = "state ok";
@@ -519,9 +521,9 @@ function levelsDirty() {
   return draft.levels.some((v, i) => v !== m.levels[i]) || draft.def !== (m.default_level || 1) - 1 || draft.shift !== (m.shift_level || 1) - 1;
 }
 function markDirty() {
-  const d = levelsDirty();
-  $("#levels-save").disabled = !d; $("#levels-discard").disabled = !d;
-  $("#levels-note").textContent = d ? "Alterações ainda não gravadas no mouse." : "";
+  const d = levelsDirty(), wired = !!mouseData?.wired;
+  $("#levels-save").disabled = !d || !wired; $("#levels-discard").disabled = !d;
+  $("#levels-note").textContent = d ? (wired ? "Alterações ainda não gravadas no mouse." : "Conecte o cabo USB para gravar.") : "";
 }
 function ensureValidSlots() {
   const on = draft.levels.map((v, i) => v ? i : -1).filter(i => i >= 0);
@@ -593,7 +595,8 @@ function renderZones() {
       '<div class="row"><span>Efeito</span><select class="fx">' + EFFECTS.map(e => '<option value="' + e[0] + '"' + (e[0] === z.effect ? " selected" : "") + ">" + e[1] + "</option>").join("") + "</select></div>" +
       '<div class="row f-color"><span>Cor</span><input type="color" class="color" value="' + z.color + '"></div>' +
       '<div class="slider-row f-speed"><span>Velocidade (segundos por ciclo)</span><input type="range" class="speed" min="1" max="20" step="0.5" value="' + secs + '"><output>' + secs + " s</output></div>" +
-      '<div class="slider-row f-bright"><span>Brilho (%)</span><input type="range" class="bright" min="1" max="100" step="1" value="' + z.brightness + '"><output>' + z.brightness + "%</output></div>";
+      '<div class="slider-row f-bright"><span>Brilho (%)</span><input type="range" class="bright" min="1" max="100" step="1" value="' + z.brightness + '"><output>' + z.brightness + "%</output></div>" +
+      '<div class="btn-row"><button type="button" class="secondary apply"' + (mouseData.wired ? "" : " disabled") + ">Gravar no mouse</button></div>";
     const q = s => card.querySelector(s);
     const sync = () => {
       const fx = q(".fx").value;
@@ -612,13 +615,14 @@ function renderZones() {
       args.push("--zone", z.zone, "--period", String(Math.round(q(".speed").value * 1000)), "--brightness", q(".bright").value);
       try { await mouseCli(args); toast("LED gravado no mouse"); } catch (e) { toast(String(e)); loadMouse(); }
     };
-    q(".fx").onchange = () => { sync(); apply(); };
-    q(".color").onchange = apply; q(".speed").onchange = apply; q(".bright").onchange = apply;
+    q(".fx").onchange = sync;
+    q(".apply").onclick = apply;
     sync(); box.append(card);
   });
   if (!box.children.length) box.innerHTML = '<div class="notice"><b>Sem leitura do LED</b><p>Não consegui ler o perfil do mouse. Veja o diagnóstico na página Sensibilidade.</p></div>';
 }
 $("#mouse-led-off").onclick = async () => {
+  if (!mouseData?.wired) return toast("Conecte o cabo USB para gravar.");
   try { await mouseCli(["led", "off", "--zone", "todas"]); toast("LEDs desligados"); loadMouse(); } catch (e) { toast(String(e)); }
 };
 

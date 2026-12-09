@@ -1,4 +1,4 @@
-# Programa em Rust para controle do Logitech G703 e G733 sem G HUB, para Windows.
+# Logi Hub — controle de periféricos Logitech G (G733, G703) sem G HUB, para Windows
 
 Port em Rust (somente linha de comando) do projeto
 [felipearomani/g733-control](https://github.com/felipearomani/g733-control)
@@ -36,6 +36,9 @@ g733 mouse info | raw ...   diagnóstico HID++
 
 Protocolo portado do Lghub (`mouse.py`, `osd.py`): DPI 0x2201, taxa 0x8060, perfis 0x8100
 (níveis de DPI e LED são gravados no perfil ativo, com cópia de segurança e conferência), bateria 0x1000/0x1001/0x1004. Funciona pelo receptor LIGHTSPEED ou pelo cabo.
+**Gravar na memória do mouse (níveis de DPI, LED, restore) só é liberado com o mouse no cabo**, com o
+layout de perfil conhecido (formato 3) e depois de validar o perfil lido. Use `--dry-run` para ver
+quais bytes mudariam. Gravar pelo receptor já travou um G703 em teste real.
 O aviso usa um PowerShell 5.1 em segundo plano (sem dependências). **Não foi testado em um
 G703 real nem em um Windows real**; se algo falhar, rode `g733 mouse info` e
 `G733_HID_TRACE=1 g733 mouse` e compare com o resultado.

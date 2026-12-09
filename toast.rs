@@ -1,7 +1,7 @@
 //! Avisos do Windows (toast) como os do G HUB: "DPI do dispositivo definido em 20000".
 //!
 //! Sem dependências extras: um PowerShell 5.1 fica aberto lendo linhas `título<TAB>texto`
-//! da entrada padrão e mostra cada uma como toast. O app aparece como "Logitech Hub G7xx"
+//! da entrada padrão e mostra cada uma como toast. O app aparece como "Logi Hub"
 //! (o nome é registrado em HKCU\Software\Classes\AppUserModelId). Fora do Windows o aviso
 //! só é escrito no terminal.
 
@@ -9,9 +9,9 @@ use std::io::Write;
 use std::process::{Child, ChildStdin};
 
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const APP_NAME: &str = "Logitech Hub G7xx";
+pub const APP_NAME: &str = "Logi Hub";
 #[cfg(windows)]
-const APP_ID: &str = "LogitechHubG7xx";
+const APP_ID: &str = "LogiHub";
 
 pub fn dpi_text(dpi: u16) -> String {
     format!("DPI do dispositivo definido em {dpi}")

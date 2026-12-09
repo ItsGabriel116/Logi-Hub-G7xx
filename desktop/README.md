@@ -1,4 +1,4 @@
-# G733 Control — interface desktop
+# Logi Hub — interface desktop
 
 Aplicação desktop em Tauri 2 para controlar o projeto G733 sem G HUB.
 

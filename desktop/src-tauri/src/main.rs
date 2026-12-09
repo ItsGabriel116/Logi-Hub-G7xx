@@ -18,11 +18,19 @@ use tauri::{
 struct TraySetting(AtomicBool);
 
 fn tray_file() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Logi Hub").join("tray.txt"))
+}
+
+/// Pasta de dados antes do nome "Logi Hub" (a opção da bandeja é herdada de lá).
+fn old_tray_file() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("APPDATA")?).join("G733 Control").join("tray.txt"))
 }
 
 fn load_tray_setting() -> bool {
-    tray_file().and_then(|p| fs::read_to_string(p).ok()).map_or(true, |t| t.trim() != "0")
+    tray_file()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .or_else(|| old_tray_file().and_then(|p| fs::read_to_string(p).ok()))
+        .map_or(true, |t| t.trim() != "0")
 }
 
 fn show_main(app: &AppHandle) {
@@ -117,13 +125,13 @@ fn cli_path() -> Result<PathBuf, String> {
     if beside.is_file() { return Ok(beside); }
     let resources = current.parent().unwrap_or_else(|| std::path::Path::new(".")).join("resources").join("g733.exe");
     if resources.is_file() { return Ok(resources); }
-    Err("Não encontrei g733.exe. Coloque-o na mesma pasta de G733 Control.".into())
+    Err("Não encontrei g733.exe. Coloque-o na mesma pasta de Logi Hub.".into())
 }
 
 fn audio_log_path() -> Result<PathBuf, String> {
     let base = std::env::var_os("APPDATA").map(PathBuf::from)
         .ok_or_else(|| "A variável APPDATA não está disponível.".to_string())?;
-    let dir = base.join("G733 Control").join("logs");
+    let dir = base.join("Logi Hub").join("logs");
     fs::create_dir_all(&dir).map_err(|e| format!("Não foi possível criar {}: {e}", dir.display()))?;
     Ok(dir.join("bluevoice-audio.log"))
 }
@@ -357,11 +365,11 @@ fn main() {
     tauri::Builder::default().manage(AudioProcess::default()).manage(WatchProcess::default()).manage(MouseWatchProcess::default())
         .manage(TraySetting(AtomicBool::new(load_tray_setting())))
         .setup(|app| {
-            let open = MenuItem::with_id(app, "show", "Abrir G733 Control", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "show", "Abrir Logi Hub", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             let mut tray = TrayIconBuilder::new()
-                .tooltip("G733 Control")
+                .tooltip("Logi Hub")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -389,5 +397,5 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![run_cli, start_audio, stop_audio, audio_status, start_watch, stop_watch, watch_status, start_mouse_watch, stop_mouse_watch, mouse_watch_status, get_tray_setting, set_tray_setting])
-        .run(tauri::generate_context!()).expect("erro ao iniciar G733 Control");
+        .run(tauri::generate_context!()).expect("erro ao iniciar Logi Hub");
 }

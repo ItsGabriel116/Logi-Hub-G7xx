@@ -56,6 +56,10 @@ fn apply_lights(h: &Headset, lights: &[(u8, Light)]) -> Result<()> {
     Ok(())
 }
 
+fn saved_modified() -> Option<SystemTime> {
+    std::fs::metadata(crate::lights::saved_path()).and_then(|m| m.modified()).ok()
+}
+
 /// `g733 watch [--background]`, `g733 watch stop` e `g733 watch autostart`.
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(|a| a.to_lowercase()).as_deref() {
@@ -111,8 +115,10 @@ pub fn watch(background: bool) -> i32 {
 
     let mut headset: Option<Headset> = None;
     let mut policy = Policy::default();
-    // Preserva a configuração escolhida durante as desconexões.
-    let mut desired_lights: Vec<(u8, Light)> = Vec::new();
+    // A iluminação escolhida fica em disco (`lights.txt`): sobrevive a atualizações do programa,
+    // ao fone religar com o padrão de fábrica e a reinícios do monitor.
+    let mut desired_lights: Vec<(u8, Light)> = crate::lights::load_saved();
+    let mut saved_stamp = saved_modified();
     let mut last = SystemTime::now();
     let mut was_online = false;
     loop {
@@ -137,9 +143,19 @@ pub fn watch(background: bool) -> i32 {
         }
         was_online = online;
 
+        // O usuário escolheu outra iluminação (por `g733 lights` ou pela interface): reaplica já.
+        let stamp = saved_modified();
+        if stamp != saved_stamp {
+            saved_stamp = stamp;
+            desired_lights = crate::lights::load_saved();
+            policy.reset();
+        }
+
         if online && desired_lights.is_empty() {
             if let Some(h) = &headset {
                 desired_lights = capture_lights(h);
+                let _ = crate::lights::save_lights(&desired_lights);
+                saved_stamp = saved_modified();
                 if !background {
                     println!("configuração de iluminação capturada ({} zonas)", desired_lights.len());
                 }
