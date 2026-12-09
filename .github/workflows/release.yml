@@ -1,0 +1,60 @@
+name: Release Logi Hub
+
+# Publica uma versão: crie e envie uma tag, por exemplo
+#   git tag v0.1.0 && git push origin v0.1.0
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build CLI
+        run: cargo build --release
+
+      - name: Generate Windows app icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force "desktop/src-tauri/icons" | Out-Null
+          $bitmap = New-Object System.Drawing.Bitmap(64, 64)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.Clear([System.Drawing.Color]::FromArgb(52, 137, 245))
+          $font = New-Object System.Drawing.Font("Segoe UI", 38, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+          $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+          $graphics.DrawString("L", $font, $brush, 8, 4)
+          $handle = $bitmap.GetHicon()
+          $icon = [System.Drawing.Icon]::FromHandle($handle)
+          $stream = [System.IO.File]::Create("desktop/src-tauri/icons/icon.ico")
+          $icon.Save($stream)
+          $stream.Dispose()
+          if (!(Test-Path "desktop/src-tauri/icons/icon.ico")) { throw "Não foi possível gerar icon.ico" }
+
+      - name: Build desktop app
+        run: cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "logi-hub-${{ github.ref_name }}-windows-x64"
+          New-Item -ItemType Directory -Force $name | Out-Null
+          Copy-Item target/release/logihub.exe $name
+          Copy-Item desktop/src-tauri/target/release/logihub-desktop.exe $name
+          Copy-Item LICENSE, NOTICE, README.md $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File "$name.zip.sha256" -Encoding ascii
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "logi-hub-${{ github.ref_name }}-windows-x64"
+          gh release create "${{ github.ref_name }}" "$name.zip" "$name.zip.sha256" --title "Logi Hub ${{ github.ref_name }}" --generate-notes

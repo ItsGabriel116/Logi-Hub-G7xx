@@ -1,4 +1,4 @@
-name: Build G733 Windows
+name: Build Logi Hub Windows
 
 on:
   workflow_dispatch:
@@ -32,16 +32,16 @@ jobs:
       - name: Verify executable
         shell: pwsh
         run: |
-          if (!(Test-Path "target/release/g733.exe")) {
-            throw "Executável não encontrado em target/release/g733.exe"
+          if (!(Test-Path "target/release/logihub.exe")) {
+            throw "Executável não encontrado em target/release/logihub.exe"
           }
-          Get-Item "target/release/g733.exe" | Format-List FullName, Length
+          Get-Item "target/release/logihub.exe" | Format-List FullName, Length
 
-      - name: Upload g733.exe
+      - name: Upload logihub.exe
         uses: actions/upload-artifact@v4
         with:
-          name: g733-windows-x64
-          path: target/release/g733.exe
+          name: logihub-windows-x64
+          path: target/release/logihub.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -55,7 +55,7 @@ jobs:
           $graphics.Clear([System.Drawing.Color]::FromArgb(52, 137, 245))
           $font = New-Object System.Drawing.Font("Segoe UI", 38, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
           $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
-          $graphics.DrawString("G", $font, $brush, 8, 4)
+          $graphics.DrawString("L", $font, $brush, 8, 4)
           $handle = $bitmap.GetHicon()
           $icon = [System.Drawing.Icon]::FromHandle($handle)
           $stream = [System.IO.File]::Create("desktop/src-tauri/icons/icon.ico")
@@ -83,15 +83,15 @@ jobs:
       - name: Stage CLI beside desktop app
         shell: pwsh
         run: |
-          Copy-Item "target/release/g733.exe" "desktop/src-tauri/target/release/g733.exe" -Force
-          Get-Item "desktop/src-tauri/target/release/g733-desktop.exe", "desktop/src-tauri/target/release/g733.exe" | Format-Table FullName, Length
+          Copy-Item "target/release/logihub.exe" "desktop/src-tauri/target/release/logihub.exe" -Force
+          Get-Item "desktop/src-tauri/target/release/logihub-desktop.exe", "desktop/src-tauri/target/release/logihub.exe" | Format-Table FullName, Length
 
       - name: Upload desktop application
         uses: actions/upload-artifact@v4
         with:
           name: logi-hub-desktop-windows-x64
           path: |
-            desktop/src-tauri/target/release/g733-desktop.exe
-            desktop/src-tauri/target/release/g733.exe
+            desktop/src-tauri/target/release/logihub-desktop.exe
+            desktop/src-tauri/target/release/logihub.exe
           if-no-files-found: error
           retention-days: 7
