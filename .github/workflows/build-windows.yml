@@ -77,7 +77,7 @@ jobs:
           [NativeIcon]::DestroyIcon($handle) | Out-Null
           if (!(Test-Path "desktop/src-tauri/icons/icon.ico")) { throw "Não foi possível gerar icon.ico" }
 
-      - name: Build G733 Control desktop app
+      - name: Build Logi Hub desktop app
         run: cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
 
       - name: Stage CLI beside desktop app
@@ -89,7 +89,7 @@ jobs:
       - name: Upload desktop application
         uses: actions/upload-artifact@v4
         with:
-          name: g733-control-desktop-windows-x64
+          name: logi-hub-desktop-windows-x64
           path: |
             desktop/src-tauri/target/release/g733-desktop.exe
             desktop/src-tauri/target/release/g733.exe
