@@ -19,23 +19,12 @@ jobs:
       - name: Build CLI
         run: cargo build --release
 
-      - name: Generate Windows app icon
+      - name: Check app icons
         shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Drawing
-          New-Item -ItemType Directory -Force "desktop/src-tauri/icons" | Out-Null
-          $bitmap = New-Object System.Drawing.Bitmap(64, 64)
-          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $graphics.Clear([System.Drawing.Color]::FromArgb(52, 137, 245))
-          $font = New-Object System.Drawing.Font("Segoe UI", 38, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-          $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
-          $graphics.DrawString("L", $font, $brush, 8, 4)
-          $handle = $bitmap.GetHicon()
-          $icon = [System.Drawing.Icon]::FromHandle($handle)
-          $stream = [System.IO.File]::Create("desktop/src-tauri/icons/icon.ico")
-          $icon.Save($stream)
-          $stream.Dispose()
-          if (!(Test-Path "desktop/src-tauri/icons/icon.ico")) { throw "Não foi possível gerar icon.ico" }
+          foreach ($f in "icon.ico", "icon.png", "32x32.png", "128x128.png", "128x128@2x.png") {
+            if (!(Test-Path "desktop/src-tauri/icons/$f")) { throw "Falta desktop/src-tauri/icons/$f" }
+          }
 
       - name: Build desktop app
         run: cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
