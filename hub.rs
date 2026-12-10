@@ -41,6 +41,10 @@ pub(crate) fn parse_options(args: &[String]) -> Options {
     o
 }
 
+/// Resposta das instalações por função (`install`, `mouse install`, `voice install`) quando o modo
+/// background está instalado: elas criariam de novo as entradas e as cópias separadas.
+pub const INSTALLED_MESSAGE: &str = "o modo \"background\" (um processo só) está instalado; rode \"logihub background uninstall\" antes de usar a inicialização por função";
+
 fn pid_path() -> std::path::PathBuf {
     crate::voice::config_dir().join("hub.pid")
 }
@@ -121,6 +125,21 @@ fn start(args: &[String]) -> i32 {
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const RUN_VALUE: &str = "logihub-hub";
+
+/// O modo background está registrado para iniciar com o Windows?
+#[cfg(windows)]
+pub fn is_installed() -> bool {
+    std::process::Command::new("reg")
+        .args(["query", RUN_KEY, "/v", RUN_VALUE])
+        .output()
+        .map(|o| o.status.success() && crate::voice::parse_run_entry(&String::from_utf8_lossy(&o.stdout), RUN_VALUE).is_some())
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn is_installed() -> bool {
+    false
+}
 
 #[cfg(windows)]
 fn quote_if_needed(a: &str) -> String {

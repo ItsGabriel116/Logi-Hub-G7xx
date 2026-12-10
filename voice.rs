@@ -524,6 +524,9 @@ fn cmd_install(f: &Flags) -> Result<(), String> {
     use std::process::{Command, Stdio};
     const DETACHED_PROCESS: u32 = 0x0000_0008;
 
+    if crate::hub::is_installed() {
+        return Err(crate::hub::INSTALLED_MESSAGE.into());
+    }
     let dll = find_dll(f.dll.as_deref())?; // falha agora, não no próximo logon
     // Roda como logihub-bluevoice.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
     let exe = crate::roles::launcher(crate::roles::Role::Voice);

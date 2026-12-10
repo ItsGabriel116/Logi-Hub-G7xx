@@ -250,6 +250,9 @@ pub fn install(no_start: bool) -> Result<()> {
     use std::process::{Command, Stdio};
     const DETACHED_PROCESS: u32 = 0x0000_0008;
 
+    if crate::hub::is_installed() {
+        return Err(Error::msg(crate::hub::INSTALLED_MESSAGE));
+    }
     // Roda como logihub-luzes.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
     let exe = crate::roles::launcher(crate::roles::Role::Lights);
     let line = format!("\"{}\" watch --background", exe.display());

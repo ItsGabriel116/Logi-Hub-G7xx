@@ -148,6 +148,8 @@ logihub background stop | uninstall | autostart
 
 `install` troca as três entradas separadas por uma só. Neste modo, parar uma função pelo `stop` dela encerra o processo inteiro; use `logihub background stop`. O padrão continua sendo um processo por função, que permite ligar e desligar cada uma.
 
+Com o modo background instalado, `install`, `mouse install` e `voice install` recusam (criariam de novo as entradas e as cópias separadas), e o app desktop não encerra o hub pelos botões de cada função: use `logihub background stop`.
+
 ## Se o programa mudar de pasta
 
 As entradas de inicialização guardam o caminho completo do programa. `logihub repair` (o app desktop chama ao abrir) refaz as que apontam para um arquivo que não existe mais e troca entradas antigas pelo nome por função.

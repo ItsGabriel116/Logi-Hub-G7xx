@@ -101,6 +101,9 @@ fn instance_running(_instance: &str) -> bool { false }
 fn voice_running() -> bool { instance_running("logihub-voice") }
 fn watch_running() -> bool { instance_running("logihub-watch") }
 fn mouse_watch_running() -> bool { instance_running("logihub-mouse") }
+/// `logihub background`: as funções rodam em um único processo, que não se encerra por função.
+fn hub_running() -> bool { instance_running("logihub-hub") }
+const HUB_MESSAGE: &str = "Rodando no modo background (um processo só). Para encerrar, use \"logihub background stop\".";
 
 /// Monitoramento do `voice run` em execução (o logihub.exe grava PID e monitoramento em voice.pid).
 fn background_monitor() -> Option<String> {
@@ -208,6 +211,7 @@ fn stop_audio(state: State<'_, AudioProcess>) -> Result<String, String> {
     let mut slot = state.child.lock().map_err(|_| "Falha ao acessar processo de áudio.")?;
     let Some(mut child) = slot.take() else {
         if voice_running() {
+            if hub_running() { return Ok(HUB_MESSAGE.into()); }
             // Processo iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
             let out = quiet(Command::new(cli_path()?).args(["voice", "stop"])).stdin(Stdio::null()).output()
                 .map_err(|e| format!("Não foi possível encerrar o áudio: {e}"))?;
@@ -287,6 +291,7 @@ fn stop_watch(state: State<'_, WatchProcess>) -> Result<String, String> {
     let mut slot = state.child.lock().map_err(|_| "Falha ao acessar o monitor de reconexão.")?;
     let Some(mut child) = slot.take() else {
         if watch_running() {
+            if hub_running() { return Ok(HUB_MESSAGE.into()); }
             // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
             let out = quiet(Command::new(cli_path()?).args(["watch", "stop"])).stdin(Stdio::null()).output()
                 .map_err(|e| format!("Não foi possível encerrar o watch: {e}"))?;
@@ -348,6 +353,7 @@ fn stop_mouse_watch(state: State<'_, MouseWatchProcess>) -> Result<String, Strin
         return Ok("Aviso de troca de DPI desativado.".into());
     }
     if mouse_watch_running() {
+        if hub_running() { return Ok(HUB_MESSAGE.into()); }
         // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
         let out = quiet(Command::new(cli_path()?).args(["mouse", "watch", "stop"])).stdin(Stdio::null()).output()
             .map_err(|e| format!("Não foi possível encerrar o aviso de DPI: {e}"))?;
