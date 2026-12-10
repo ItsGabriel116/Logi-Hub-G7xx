@@ -250,7 +250,8 @@ pub fn install(no_start: bool) -> Result<()> {
     use std::process::{Command, Stdio};
     const DETACHED_PROCESS: u32 = 0x0000_0008;
 
-    let exe = std::env::current_exe().map_err(|e| Error::msg(e.to_string()))?;
+    // Roda como logihub-luzes.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
+    let exe = crate::roles::launcher(crate::roles::Role::Lights);
     let line = format!("\"{}\" watch --background", exe.display());
     let status = Command::new("reg")
         .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])
@@ -272,7 +273,7 @@ pub fn install(no_start: bool) -> Result<()> {
         .spawn()
         .map_err(|e| Error::msg(format!("iniciar: {e}")))?;
     println!("instalado: inicia com o Windows e já está rodando");
-    println!("não mova o logihub.exe (se mover, rode \"install\" de novo)");
+    println!("processo: {} (não mova o logihub.exe; se mover, rode \"install\" de novo)", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     Ok(())
 }
 

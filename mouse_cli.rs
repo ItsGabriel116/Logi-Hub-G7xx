@@ -673,7 +673,8 @@ const RUN_VALUE: &str = "logihub-mouse-watch";
 pub fn install(no_start: bool) -> Result<()> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
-    let exe = std::env::current_exe().map_err(|e| Error::msg(e.to_string()))?;
+    // Roda como logihub-dpi.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
+    let exe = crate::roles::launcher(crate::roles::Role::Mouse);
     let line = format!("\"{}\" mouse watch --background", exe.display());
     let ok = Command::new("reg")
         .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])

@@ -121,3 +121,17 @@ Remove-Item Env:LOGIHUB_HID_TIMEOUT_MS -ErrorAction SilentlyContinue
 
 O modo de diagnóstico não altera os parâmetros HID++ enviados nem tenta mudar
 as configurações do headset por conta própria.
+
+## Processos em segundo plano
+
+As três funções que iniciam com o Windows rodam, cada uma, a partir de uma cópia do `logihub.exe` com o nome da função, na mesma pasta, e assim aparecem com nomes diferentes no Gerenciador de Tarefas:
+
+| Função | Processo | Comando |
+|---|---|---|
+| Luzes do headset | `logihub-luzes.exe` | `logihub install` |
+| Blue VO!CE | `logihub-bluevoice.exe` | `logihub voice install` |
+| Aviso de DPI do mouse | `logihub-dpi.exe` | `logihub mouse install` |
+
+As cópias são criadas e atualizadas automaticamente quando o `logihub.exe` muda. Se a pasta não aceitar gravação, o processo roda como `logihub.exe`. Para migrar uma instalação antiga, encerre os processos (`logihub watch stop`, `logihub voice stop`, `logihub mouse watch stop`) e rode de novo os comandos `install` (ou ligue as opções de início com o Windows no app).
+
+O ícone fica em `assets/` (SVG, PNG e ICO) e é usado pelo app desktop (`desktop/src-tauri/icons/`) e embutido no `logihub.exe`.

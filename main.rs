@@ -10,6 +10,8 @@ mod hidpp;
 mod lights;
 mod mouse;
 mod mouse_cli;
+#[allow(dead_code)]
+mod roles;
 mod toast;
 mod watch;
 mod voice;

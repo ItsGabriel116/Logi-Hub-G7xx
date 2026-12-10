@@ -119,6 +119,17 @@ fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
+// Mesmo roles.rs do logihub.exe: as funções em segundo plano rodam como logihub-luzes.exe,
+// logihub-bluevoice.exe e logihub-dpi.exe, e não todas como "logihub.exe".
+#[allow(dead_code)]
+#[path = "../../../roles.rs"]
+mod roles;
+
+/// Executável com o nome da função (cópia do logihub.exe ao lado do aplicativo).
+fn role_exe(role: roles::Role) -> Result<PathBuf, String> {
+    Ok(roles::launcher_from(&cli_path()?, role))
+}
+
 fn cli_path() -> Result<PathBuf, String> {
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
     let beside = current.with_file_name("logihub.exe");
@@ -170,7 +181,7 @@ fn start_audio(state: State<'_, AudioProcess>, monitor: bool) -> Result<String, 
         return Ok("O áudio já está rodando em segundo plano.".into());
     }
 
-    let exe = cli_path()?;
+    let exe = role_exe(roles::Role::Voice)?;
     let log_path = audio_log_path()?;
     let mut log = OpenOptions::new().create(true).write(true).truncate(true).open(&log_path)
         .map_err(|e| format!("Não foi possível criar o log {}: {e}", log_path.display()))?;
@@ -264,7 +275,7 @@ fn start_watch(state: State<'_, WatchProcess>) -> Result<String, String> {
         // Já existe um watch (o do Windows, por exemplo): outro sairia na hora e o switch voltaria a desligar.
         return Ok("O monitor de reconexão já está ativo.".into());
     }
-    let child = quiet(Command::new(cli_path()?).args(["watch", "--background"]))
+    let child = quiet(Command::new(role_exe(roles::Role::Lights)?).args(["watch", "--background"]))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .spawn().map_err(|e| format!("Não foi possível iniciar o watch: {e}"))?;
     *slot = Some(child);
@@ -319,7 +330,7 @@ fn start_mouse_watch(state: State<'_, MouseWatchProcess>) -> Result<String, Stri
     if mouse_watch_running() {
         return Ok("O aviso de DPI já está ativo.".into());
     }
-    let child = quiet(Command::new(cli_path()?).args(["mouse", "watch", "--background"]))
+    let child = quiet(Command::new(role_exe(roles::Role::Mouse)?).args(["mouse", "watch", "--background"]))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .spawn().map_err(|e| format!("Não foi possível iniciar o aviso de DPI: {e}"))?;
     *slot = Some(child);

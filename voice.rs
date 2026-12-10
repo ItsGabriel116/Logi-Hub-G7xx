@@ -460,9 +460,11 @@ fn describe_autostart(entry: Option<&str>, running: bool) -> String {
     )
 }
 
-/// `tasklist /FO CSV /NH` de um PID: só confirma que é mesmo um logihub.exe antes de encerrá-lo.
+/// `tasklist /FO CSV /NH` de um PID: só confirma que é mesmo um logihub (o `logihub.exe` ou uma das
+/// cópias por função, veja `roles`) antes de encerrá-lo.
 fn tasklist_is_logihub(output: &str) -> bool {
-    output.to_lowercase().contains("\"logihub.exe\"")
+    let first = output.trim_start().strip_prefix('"').and_then(|rest| rest.split('"').next());
+    first.is_some_and(crate::roles::is_logihub_name)
 }
 
 // --- áudio / Windows --------------------------------------------------------------------
@@ -523,7 +525,8 @@ fn cmd_install(f: &Flags) -> Result<(), String> {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
 
     let dll = find_dll(f.dll.as_deref())?; // falha agora, não no próximo logon
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Roda como logihub-bluevoice.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
+    let exe = crate::roles::launcher(crate::roles::Role::Voice);
     // Opções que o usuário passou (a DLL já resolvida, para não depender da busca no logon).
     let mut extra: Vec<(&str, String)> = Vec::new();
     if let Some(v) = &f.input {
@@ -569,7 +572,7 @@ fn cmd_install(f: &Flags) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("iniciar: {e}"))?;
     println!("instalado: inicia com o Windows e já está rodando");
-    println!("não mova o logihub.exe (se mover, rode \"voice install\" de novo)");
+    println!("processo: {} (não mova o logihub.exe; se mover, rode \"voice install\" de novo)", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     Ok(())
 }
 
@@ -809,6 +812,10 @@ mod tests {
     fn tasklist_output_identifies_logihub() {
         assert!(tasklist_is_logihub("\"logihub.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\"\r\n"));
         assert!(tasklist_is_logihub("\"LOGIHUB.EXE\",\"1\",\"Console\",\"1\",\"1 K\""));
+        assert!(tasklist_is_logihub("\"logihub-luzes.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
+        assert!(tasklist_is_logihub("\"logihub-bluevoice.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
+        assert!(tasklist_is_logihub("\"logihub-dpi.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
+        assert!(!tasklist_is_logihub("\"logihub-desktop.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
         assert!(!tasklist_is_logihub("INFO: No tasks are running which match the specified criteria."));
         assert!(!tasklist_is_logihub("\"chrome.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\""));
     }
