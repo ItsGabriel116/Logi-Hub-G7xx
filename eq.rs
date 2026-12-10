@@ -6,6 +6,9 @@ use crate::hidpp::{Error, Result};
 /// Modos do primeiro byte de setEQ, na ordem de tentativa (0x02 é o do protocolo original).
 const EQ_WRITE_MODES: [u8; 3] = [0x02, 0x00, 0x01];
 
+/// Modos testados por `logihub eq diagnose` (os de `EQ_WRITE_MODES` e mais alguns).
+const EQ_PROBE_MODES: [u8; 5] = [0x02, 0x00, 0x01, 0x03, 0x04];
+
 /// Descreve as bandas do equalizador (getInfo + getFrequencies).
 #[derive(Clone, Debug)]
 pub struct EqInfo {
@@ -84,6 +87,21 @@ impl Headset {
         let info = self.eq_info()?;
         let r = self.call(FEAT_EQ, 2, &[0x00])?;
         Ok((0..info.bands.len()).map(|i| i32::from(r[i] as i8)).collect())
+    }
+
+    /// Diagnóstico: regrava `gains` com cada modo de `EQ_PROBE_MODES`, sem parar no primeiro que servir.
+    pub fn eq_write_probe(&self, gains: &[i32]) -> Result<Vec<(u8, Result<()>)>> {
+        let info = self.eq_info()?;
+        let data: Vec<u8> = gains.iter().map(|g| clamp(*g, info.min, info.max) as i8 as u8).collect();
+        Ok(EQ_PROBE_MODES
+            .iter()
+            .map(|&mode| {
+                let mut params = Vec::with_capacity(1 + data.len());
+                params.push(mode);
+                params.extend_from_slice(&data);
+                (mode, self.call(FEAT_EQ, 3, &params).map(|_| ()))
+            })
+            .collect())
     }
 
     /// Grava o ganho de todas as bandas em dB (limitado à faixa do aparelho).
@@ -274,6 +292,48 @@ mod tests {
         assert_eq!(sent[3] >> 4, 3);
         assert_eq!(sent[4], 0x00);
         assert_eq!(&sent[5..15], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn probe_reports_each_mode() {
+        let freqs: [u16; 10] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+        let (dev, written) = device(2, move |req| {
+            let (fi, func) = (req[2], req[3] >> 4);
+            if fi == 0 {
+                let id = (u16::from(req[4]) << 8) | u16::from(req[5]);
+                return vec![if id == 0x8310 { reply(req, &[5, 0, 1]) } else { reply(req, &[0, 0, 0]) }];
+            }
+            if func == 3 && req[4] == 0x02 {
+                let mut e = vec![0u8; crate::hidpp::LONG_LEN];
+                e[0] = req[0];
+                e[1] = req[1];
+                e[2] = 0xFF;
+                e[3] = req[2];
+                e[4] = req[3];
+                e[5] = 0x02; // InvalidArgument
+                return vec![e];
+            }
+            let payload: Vec<u8> = match func {
+                0 => vec![10, 12, 0, 0, 0],
+                1 => {
+                    let start = req[4] as usize;
+                    let mut p = vec![start as u8];
+                    for f in freqs.iter().skip(start).take(7) {
+                        p.extend_from_slice(&f.to_be_bytes());
+                    }
+                    p
+                }
+                _ => vec![],
+            };
+            vec![reply(req, &payload)]
+        });
+        let h = Headset::from_device(dev, 0x0AFE);
+        let results = h.eq_write_probe(&[0; 10]).unwrap();
+        let modes: Vec<u8> = results.iter().map(|(m, _)| *m).collect();
+        assert_eq!(modes, EQ_PROBE_MODES);
+        assert!(results[0].1.is_err(), "o modo 0x02 foi recusado");
+        assert!(results[1..].iter().all(|(_, r)| r.is_ok()));
+        assert_eq!(written.borrow().iter().filter(|w| w[3] >> 4 == 3).count(), EQ_PROBE_MODES.len());
     }
 
     #[test]

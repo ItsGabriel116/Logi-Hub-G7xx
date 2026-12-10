@@ -7,11 +7,13 @@ mod cli;
 mod eq;
 mod g733;
 mod hidpp;
+mod hub;
 mod lights;
 mod mouse;
 mod mouse_cli;
 #[allow(dead_code)]
 mod roles;
+mod startup;
 mod toast;
 mod watch;
 mod voice;

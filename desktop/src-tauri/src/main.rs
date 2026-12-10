@@ -142,7 +142,7 @@ fn cli_path() -> Result<PathBuf, String> {
 fn audio_log_path() -> Result<PathBuf, String> {
     let base = std::env::var_os("APPDATA").map(PathBuf::from)
         .ok_or_else(|| "A variável APPDATA não está disponível.".to_string())?;
-    let dir = base.join("Logi Hub").join("logs");
+    let dir = base.join("LogiHub").join("logs");
     fs::create_dir_all(&dir).map_err(|e| format!("Não foi possível criar {}: {e}", dir.display()))?;
     Ok(dir.join("bluevoice-audio.log"))
 }

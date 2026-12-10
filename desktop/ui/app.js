@@ -457,7 +457,8 @@ async function loadTray() {
 buildEffects();
 go("home");
 refresh();
-loadAutostart();
+// Se o programa mudou de pasta (ou veio de uma versão antiga), refaz as entradas de inicialização antes de ler o estado.
+cli(["repair"]).then(out => { if (out.trim()) toast("Inicialização com o Windows atualizada"); }).catch(() => {}).finally(loadAutostart);
 loadTray();
 updateWatch();
 setInterval(updateAudio, 2500);

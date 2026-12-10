@@ -135,3 +135,31 @@ As três funções que iniciam com o Windows rodam, cada uma, a partir de uma c�
 As cópias são criadas e atualizadas automaticamente quando o `logihub.exe` muda. Se a pasta não aceitar gravação, o processo roda como `logihub.exe`. Para migrar uma instalação antiga, encerre os processos (`logihub watch stop`, `logihub voice stop`, `logihub mouse watch stop`) e rode de novo os comandos `install` (ou ligue as opções de início com o Windows no app).
 
 O ícone fica em `assets/` (SVG, PNG e ICO) e é usado pelo app desktop (`desktop/src-tauri/icons/`) e embutido no `logihub.exe`.
+
+## Modo de um processo só (opcional)
+
+`logihub background` roda as luzes do headset, o aviso de DPI e, se pedir, o Blue VO!CE em **um** processo (`logihub-hub.exe`):
+
+```
+logihub background install                      luzes + DPI, inicia com o Windows
+logihub background install --voice --monitor G733   inclui o Blue VO!CE (tudo depois de --voice vai para "voice run")
+logihub background stop | uninstall | autostart
+```
+
+`install` troca as três entradas separadas por uma só. Neste modo, parar uma função pelo `stop` dela encerra o processo inteiro; use `logihub background stop`. O padrão continua sendo um processo por função, que permite ligar e desligar cada uma.
+
+## Se o programa mudar de pasta
+
+As entradas de inicialização guardam o caminho completo do programa. `logihub repair` (o app desktop chama ao abrir) refaz as que apontam para um arquivo que não existe mais e troca entradas antigas pelo nome por função.
+
+## Blue VO!CE e a DLL da Logitech
+
+O Blue VO!CE usa a DLL `logi_audio_dts_studio_capture_apo.dll`, que **não faz parte deste projeto** e não pode ser redistribuída: ela precisa vir de uma instalação do G HUB (o programa também procura na pasta de configuração `%APPDATA%\LogiHub` e ao lado do `logihub.exe`). O `.gitignore` bloqueia `*.dll` e o workflow de release falha se alguma DLL entrar no pacote.
+
+## Assinatura de código
+
+Executáveis sem assinatura podem acionar o SmartScreen e alguns antivírus. O workflow de release assina `logihub.exe` e `logihub-desktop.exe` automaticamente se o repositório tiver os secrets `WINDOWS_CERT_BASE64` (o `.pfx` em base64) e `WINDOWS_CERT_PASSWORD`; sem eles, a assinatura é pulada.
+
+## Equalizador recusando a gravação
+
+Se `logihub eq preset ...` falhar com `InvalidArgument`, rode `logihub eq diagnose` e guarde o resultado: ele mostra o `getInfo` bruto e quais modos de gravação o headset aceita ou recusa (regrava os ganhos atuais, então o som não muda).

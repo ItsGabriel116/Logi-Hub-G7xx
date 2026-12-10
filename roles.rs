@@ -9,6 +9,7 @@
 //! | luzes do headset  | `logihub-luzes.exe`     |
 //! | Blue VO!CE        | `logihub-bluevoice.exe` |
 //! | DPI do mouse      | `logihub-dpi.exe`       |
+//! | modo único (opc.) | `logihub-hub.exe`       |
 //!
 //! As cópias são criadas (e atualizadas, se o `logihub.exe` mudou) na hora de iniciar. Se a pasta não
 //! aceitar gravação, o processo roda como `logihub.exe`, como antes. Este arquivo só usa a biblioteca
@@ -27,16 +28,19 @@ pub enum Role {
     Voice,
     /// `logihub mouse watch`: aviso de troca de DPI.
     Mouse,
+    /// `logihub background`: as funções acima em um único processo (opcional).
+    Hub,
 }
 
 impl Role {
-    pub const ALL: [Role; 3] = [Role::Lights, Role::Voice, Role::Mouse];
+    pub const ALL: [Role; 4] = [Role::Lights, Role::Voice, Role::Mouse, Role::Hub];
 
     pub fn exe_name(self) -> &'static str {
         match self {
             Role::Lights => "logihub-luzes.exe",
             Role::Voice => "logihub-bluevoice.exe",
             Role::Mouse => "logihub-dpi.exe",
+            Role::Hub => "logihub-hub.exe",
         }
     }
 }
@@ -116,7 +120,7 @@ mod tests {
     #[test]
     fn names_are_distinct_and_recognised() {
         let names: Vec<_> = Role::ALL.iter().map(|r| r.exe_name()).collect();
-        assert_eq!(names, ["logihub-luzes.exe", "logihub-bluevoice.exe", "logihub-dpi.exe"]);
+        assert_eq!(names, ["logihub-luzes.exe", "logihub-bluevoice.exe", "logihub-dpi.exe", "logihub-hub.exe"]);
         assert!(is_logihub_name("logihub.exe"));
         assert!(is_logihub_name("LogiHub-DPI.EXE"));
         assert!(is_logihub_name("logihub-bluevoice.exe"));

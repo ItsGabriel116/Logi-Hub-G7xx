@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::eq::{band_label, find_preset, match_preset, EQ_PRESETS};
-use crate::g733::Headset;
+use crate::g733::{Headset, FEAT_EQ};
 use crate::hidpp::{Error, Result};
 use crate::lights::{parse_color, Effect, Light, Rgb, Zone, NAMED_COLORS};
 
@@ -37,7 +37,7 @@ USO
 
   logihub raw <feature> <fn> [bytes...]
                                chamada HID++ crua, ex.: logihub raw 1f20 0
-  logihub swcontrol-test           testa SetSWControl/GetSWControl na mesma conexão\n  logihub swcontrol-test-onebyte    testa o formato de um byte de SetSWControl\n  logihub voice <comando>         Blue VO!CE (run, devices, presets, set...)\n  logihub watch                   restaura a iluminação definida ao reconectar\n  logihub install                 inicia o watch com o Windows (e já agora)\n  logihub uninstall               remove da inicialização\n  logihub watch stop              encerra o watch que estiver rodando\n  logihub version
+  logihub swcontrol-test           testa SetSWControl/GetSWControl na mesma conexão\n  logihub swcontrol-test-onebyte    testa o formato de um byte de SetSWControl\n  logihub voice <comando>         Blue VO!CE (run, devices, presets, set...)\n  logihub watch                   restaura a iluminação definida ao reconectar\n  logihub install                 inicia o watch com o Windows (e já agora)\n  logihub uninstall               remove da inicialização\n  logihub watch stop              encerra o watch que estiver rodando\n  logihub repair                  conserta as entradas de inicialização se o programa mudou de pasta\n  logihub background [--voice ...] luzes + DPI (+ Blue VO!CE) em um só processo; \"background install\" inicia com o Windows\n  logihub eq diagnose             testa os modos de gravação do EQ (para investigar InvalidArgument)\n  logihub version
 
 MOUSE G703
 {mouse}
@@ -70,6 +70,14 @@ pub fn run(args: Vec<String>) -> i32 {
         "voice" | "voz" => return crate::voice::run(rest),
         "watch" | "vigiar" => return crate::watch::run(rest),
         "mouse" | "g703" => return crate::mouse_cli::run(rest),
+        "background" | "segundo-plano" => return crate::hub::run(rest),
+        "repair" | "reparar" => {
+            let changed = crate::startup::repair();
+            for line in &changed {
+                println!("reparado: {line}");
+            }
+            return 0;
+        }
         "install" | "instalar" => return finish(crate::watch::install(rest.iter().any(|a| a == "--no-start"))),
         "uninstall" | "desinstalar" => return finish(crate::watch::uninstall()),
         _ => {}
@@ -383,6 +391,7 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
             }
             return Ok(());
         }
+        "diagnose" | "diagnostico" | "diagnóstico" => return eq_diagnose(h, &info),
         "flat" | "reset" | "plano" => vec![0; info.bands.len()],
         "preset" => {
             let name = a.pos[1..].join(" ");
@@ -414,8 +423,30 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
         }
         other => return Err(Error::msg(format!("subcomando de eq desconhecido {other:?}"))),
     };
-    h.set_eq(&gains)?;
+    if let Err(e) = h.set_eq(&gains) {
+        eprintln!("dica: rode \"logihub eq diagnose\" e guarde o resultado para investigar a recusa do equalizador");
+        return Err(e);
+    }
     print_eq(&info.bands, &gains);
+    Ok(())
+}
+
+/// Regrava o EQ atual com cada modo de gravação e mostra o que o headset aceita ou recusa.
+/// Como os ganhos regravados são os que já estão no headset, o som não muda.
+fn eq_diagnose(h: &Headset, info: &crate::eq::EqInfo) -> Result<()> {
+    let raw = h.raw(FEAT_EQ, 0, &[])?;
+    let text: Vec<String> = raw.iter().map(|b| format!("{b:02x}")).collect();
+    println!("getInfo (bruto): {}", text.join(" "));
+    println!("bandas: {:?} Hz  faixa: {:+}..{:+} dB", info.bands, info.min, info.max);
+    let current = h.eq()?;
+    println!("ganhos atuais: {current:?}");
+    println!("regravando os ganhos atuais com cada modo (o som não muda):");
+    for (mode, result) in h.eq_write_probe(&current)? {
+        match result {
+            Ok(()) => println!("  modo 0x{mode:02x}: aceito"),
+            Err(e) => println!("  modo 0x{mode:02x}: recusado ({})", explain(&e)),
+        }
+    }
     Ok(())
 }
 
