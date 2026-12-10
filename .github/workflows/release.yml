@@ -12,6 +12,10 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      # Opcional: certificado de assinatura de código (.pfx em base64) e senha, como secrets do repositório.
+      WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -29,6 +33,23 @@ jobs:
       - name: Build desktop app
         run: cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
 
+      - name: Sign executables (only if the certificate secrets are set)
+        if: ${{ env.WINDOWS_CERT_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (!$signtool) { throw "signtool.exe não encontrado" }
+          # logihub.exe é copiado para logihub-luzes/bluevoice/dpi/hub.exe em tempo de execução; a cópia
+          # byte a byte mantém a assinatura.
+          foreach ($f in "target/release/logihub.exe", "desktop/src-tauri/target/release/logihub-desktop.exe") {
+            & $signtool sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 $f
+            if ($LASTEXITCODE -ne 0) { throw "Falha ao assinar $f" }
+          }
+          Remove-Item $pfx
+
       - name: Package
         shell: pwsh
         run: |
@@ -37,6 +58,9 @@ jobs:
           Copy-Item target/release/logihub.exe $name
           Copy-Item desktop/src-tauri/target/release/logihub-desktop.exe $name
           Copy-Item LICENSE, NOTICE, README.md $name
+          # A DLL do Blue VO!CE é da Logitech: não pode ir no pacote.
+          $dll = Get-ChildItem $name -Recurse -Filter *.dll
+          if ($dll) { throw "DLL no pacote: $($dll.FullName -join ', ')" }
           Compress-Archive -Path $name -DestinationPath "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File "$name.zip.sha256" -Encoding ascii
 

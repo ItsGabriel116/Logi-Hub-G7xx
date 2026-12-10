@@ -61,6 +61,12 @@ jobs:
           Copy-Item "target/release/logihub.exe" "desktop/src-tauri/target/release/logihub.exe" -Force
           Get-Item "desktop/src-tauri/target/release/logihub-desktop.exe", "desktop/src-tauri/target/release/logihub.exe" | Format-Table FullName, Length
 
+      - name: Check that no proprietary DLL is bundled
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem "desktop/src-tauri/target/release" -Filter "logi_audio*.dll" -ErrorAction SilentlyContinue
+          if ($dll) { throw "A DLL da Logitech não deve acompanhar o aplicativo: $($dll.FullName -join ', ')" }
+
       - name: Upload desktop application
         uses: actions/upload-artifact@v4
         with:
