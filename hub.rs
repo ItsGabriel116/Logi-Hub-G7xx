@@ -13,6 +13,7 @@ const INSTANCE: &str = "logihub-hub";
 
 pub const USAGE: &str = "  logihub background [--no-lights] [--no-mouse] [--voice <opções do voice run>]
   logihub background install [mesmas opções] [--no-start]   inicia com o Windows (troca as 3 entradas separadas)
+        o Blue VO!CE só entra com --voice, por exemplo: background install --voice --monitor G733
   logihub background uninstall | stop | autostart";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +45,25 @@ pub(crate) fn parse_options(args: &[String]) -> Options {
 /// Resposta das instalações por função (`install`, `mouse install`, `voice install`) quando o modo
 /// background está instalado: elas criariam de novo as entradas e as cópias separadas.
 pub const INSTALLED_MESSAGE: &str = "o modo \"background\" (um processo só) está instalado; rode \"logihub background uninstall\" antes de usar a inicialização por função";
+
+/// Registro simples de quando o hub e cada função começam e terminam: com o console oculto, é o único
+/// jeito de saber por que uma função (por exemplo o Blue VO!CE sem a DLL) não ficou rodando.
+fn log(msg: &str) {
+    use std::io::Write;
+    let dir = crate::voice::config_dir().join("logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("hub.log");
+    if std::fs::metadata(&path).map(|m| m.len() > 256 * 1024).unwrap_or(false) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "[{secs}] {msg}");
+    }
+}
 
 fn pid_path() -> std::path::PathBuf {
     crate::voice::config_dir().join("hub.pid")
@@ -96,12 +116,21 @@ fn start(args: &[String]) -> i32 {
     }
 
     let background = o.background;
+    log(&format!("iniciado: luzes={} dpi={} bluevoice={}", o.lights, o.mouse, o.voice.is_some()));
     let mut handles = Vec::new();
     if o.lights {
-        handles.push(spawn("luzes", move || crate::watch::watch(background)));
+        handles.push(spawn("luzes", move || {
+            let code = crate::watch::watch(background);
+            log(&format!("luzes terminou (código {code})"));
+            code
+        }));
     }
     if o.mouse {
-        handles.push(spawn("dpi", move || crate::mouse_cli::watch(background)));
+        handles.push(spawn("dpi", move || {
+            let code = crate::mouse_cli::watch(background);
+            log(&format!("dpi terminou (código {code})"));
+            code
+        }));
     }
     if let Some(voice_args) = o.voice {
         let mut a = vec!["run".to_string()];
@@ -109,13 +138,18 @@ fn start(args: &[String]) -> i32 {
             a.push("--background".into());
         }
         a.extend(voice_args);
-        handles.push(spawn("bluevoice", move || crate::voice::run(&a)));
+        handles.push(spawn("bluevoice", move || {
+            let code = crate::voice::run(&a);
+            log(&format!("bluevoice terminou (código {code}); rode \"logihub voice run\" no terminal para ver o motivo"));
+            code
+        }));
     }
     // Cada função roda para sempre; se todas terminarem (já havia outro processo com elas), sai.
     for h in handles.into_iter().flatten() {
         let _ = h.join();
     }
     let _ = std::fs::remove_file(&pid_file);
+    log("encerrado");
     0
 }
 
@@ -152,10 +186,27 @@ fn install(args: &[String]) -> Result<(), String> {
     use std::process::{Command, Stdio};
 
     let no_start = args.iter().any(|a| a == "--no-start");
-    let opts: Vec<&String> = args.iter().filter(|a| *a != "--no-start" && *a != "--background").collect();
+    // Tudo depois de --voice é do "voice run"; antes dele ficam as opções do próprio background.
+    let (own, voice) = match args.iter().position(|a| a == "--voice" || a == "--voz") {
+        Some(i) => (&args[..i], Some(&args[i + 1..])),
+        None => (args, None),
+    };
+    let mut final_args: Vec<String> = own
+        .iter()
+        .filter(|a| *a != "--no-start" && *a != "--background")
+        .cloned()
+        .collect();
+    if let Some(voice_args) = voice {
+        let voice_args: Vec<String> = voice_args.iter().filter(|a| *a != "--no-start").cloned().collect();
+        // Falha agora (DLL ausente, opção inválida), não no próximo logon.
+        let resolved = crate::voice::resolve_install_args(&voice_args)?;
+        final_args.push("--voice".into());
+        final_args.extend(resolved);
+    }
+
     let exe = crate::roles::launcher(Role::Hub);
     let mut line = format!("\"{}\" background --background", exe.display());
-    for a in &opts {
+    for a in &final_args {
         line.push(' ');
         line.push_str(&quote_if_needed(a));
     }
@@ -170,18 +221,23 @@ fn install(args: &[String]) -> Result<(), String> {
     for value in ["logihub-watch", "logihub-voice", "logihub-mouse-watch"] {
         let _ = Command::new("reg").args(["delete", RUN_KEY, "/v", value, "/f"]).output();
     }
+    if voice.is_none() {
+        println!("aviso: o Blue VO!CE não está incluído, então não inicia com o Windows.");
+        println!("       para incluir (com o monitoramento da voz): logihub background install --voice --monitor G733");
+    }
     if no_start {
         println!("instalado: inicia com o Windows no próximo logon (as entradas separadas foram removidas)");
         return Ok(());
     }
-    // Quem já roda em processos separados sai, senão o hub desistiria dessas funções.
+    // Quem já roda (processos separados ou um hub com as opções antigas) sai, senão o novo desistiria.
     let dir = crate::voice::config_dir();
+    let _ = crate::voice::stop_instance(INSTANCE, &pid_path(), "background");
     let _ = crate::voice::stop_instance("logihub-watch", &dir.join("watch.pid"), "watch");
     let _ = crate::voice::stop_instance("logihub-mouse", &dir.join("mouse-watch.pid"), "mouse watch");
     let _ = crate::voice::stop_instance("logihub-voice", &dir.join("voice.pid"), "voice run");
     let mut cmd = Command::new(&exe);
     cmd.arg("background").arg("--background");
-    for a in &opts {
+    for a in &final_args {
         cmd.arg(a);
     }
     cmd.stdin(Stdio::null())

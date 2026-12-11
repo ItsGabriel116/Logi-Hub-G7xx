@@ -513,6 +513,28 @@ fn cmd_run(f: &Flags) -> Result<(), String> {
     result
 }
 
+/// Para `background install --voice ...`: confere agora que a DLL existe (e não só no próximo logon) e
+/// devolve as opções com `--dll` já resolvida, como o `voice install` faz.
+pub fn resolve_install_args(args: &[String]) -> Result<Vec<String>, String> {
+    let f = parse_flags(args)?;
+    let dll = find_dll(f.dll.as_deref())?;
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--dll" {
+            i += 2; // o valor antigo sai
+            continue;
+        }
+        if !args[i].starts_with("--dll=") {
+            out.push(args[i].clone());
+        }
+        i += 1;
+    }
+    out.push("--dll".into());
+    out.push(dll.display().to_string());
+    Ok(out)
+}
+
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]

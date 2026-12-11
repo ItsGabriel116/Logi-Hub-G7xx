@@ -142,11 +142,11 @@ O ícone fica em `assets/` (SVG, PNG e ICO) e é usado pelo app desktop (`deskto
 
 ```
 logihub background install                      luzes + DPI, inicia com o Windows
-logihub background install --voice --monitor G733   inclui o Blue VO!CE (tudo depois de --voice vai para "voice run")
+logihub background install --voice --monitor G733   inclui o Blue VO!CE e o monitoramento da voz (tudo depois de --voice vai para "voice run")
 logihub background stop | uninstall | autostart
 ```
 
-`install` troca as três entradas separadas por uma só. Neste modo, parar uma função pelo `stop` dela encerra o processo inteiro; use `logihub background stop`. O padrão continua sendo um processo por função, que permite ligar e desligar cada uma.
+`install` troca as três entradas separadas por uma só. **O Blue VO!CE só inicia com o Windows se você passar `--voice`** (sem ele o hub roda só luzes e DPI); a DLL é conferida na hora de instalar. O hub anota quando cada função começa e termina em `%APPDATA%\LogiHub\logs\hub.log`. Neste modo, parar uma função pelo `stop` dela encerra o processo inteiro; use `logihub background stop`. O padrão continua sendo um processo por função, que permite ligar e desligar cada uma.
 
 Com o modo background instalado, `install`, `mouse install` e `voice install` recusam (criariam de novo as entradas e as cópias separadas), e o app desktop não encerra o hub pelos botões de cada função: use `logihub background stop`.
 
