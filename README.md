@@ -1,11 +1,14 @@
 # Logi Hub — controle de periféricos Logitech G (G733, G703) sem G HUB, para Windows
 
-Port em Rust (somente linha de comando) do projeto
-[felipearomani/g733-control](https://github.com/felipearomani/g733-control)
-(MIT, © Felipe Romani). Fala HID++ 2.0 direto com o dongle LIGHTSPEED:
-luzes, equalizador, sidetone, auto-desligar e bateria.
+Port em Rust do projeto [felipearomani/g733-control](https://github.com/felipearomani/g733-control)
+(MIT, © Felipe Romani), com o suporte ao mouse G703 e ao Blue VO!CE baseado no
+[HolyJoey/Lghub](https://github.com/HolyJoey/Lghub) (MIT, © HolyJoey). Fala HID++ 2.0 direto com o
+dongle LIGHTSPEED: luzes, equalizador, sidetone, auto-desligar, bateria, DPI e LED do mouse e Blue VO!CE.
 
-O protocolo vem do HeadsetControl, Solaar e libratbag (créditos do projeto original).
+> **Em teste.** O projeto ainda está sendo testado e não foi validado por completo em G733 e G703
+> reais. Os comandos que gravam na memória do dispositivo (luzes, equalizador, níveis de DPI, LED e
+> botões do mouse) podem se comportar de forma inesperada. Use por sua conta e risco; os comandos do
+> mouse guardam cópia de segurança antes de gravar (`logihub mouse restore`).
 
 ## Desligar o LED de vez
 
@@ -41,9 +44,8 @@ Protocolo portado do Lghub (`mouse.py`, `osd.py`): DPI 0x2201, taxa 0x8060, perf
 **Gravar na memória do mouse (níveis de DPI, LED, restore) só é liberado com o mouse no cabo**, com o
 layout de perfil conhecido (formato 3) e depois de validar o perfil lido. Use `--dry-run` para ver
 quais bytes mudariam. Gravar pelo receptor já travou um G703 em teste real.
-O aviso usa um PowerShell 5.1 em segundo plano (sem dependências). **Não foi testado em um
-G703 real nem em um Windows real**; se algo falhar, rode `logihub mouse info` e
-`LOGIHUB_HID_TRACE=1 logihub mouse` e compare com o resultado.
+O aviso usa um PowerShell 5.1 em segundo plano (sem dependências). Se algo falhar, rode
+`logihub mouse info` e `LOGIHUB_HID_TRACE=1 logihub mouse` e compare com o resultado.
 
 ## Compilar no Windows
 
@@ -78,21 +80,23 @@ Rode `logihub help` para a lista completa. Os comandos aceitam nomes em inglês 
 
 ## O que foi testado
 
-- 32 testes automatizados (`cargo test`), incluindo vetores reais de G733 copiados dos
-  testes do projeto original (bateria, firmware, equalizador, parâmetros de efeito) e um
-  fone simulado conferindo os bytes enviados, como a flag de gravação na flash.
-- `cargo clippy` sem avisos; compila para `x86_64-pc-windows-msvc` e `x86_64-pc-windows-gnu`.
-- **Não foi executado em um G733 real nem em um Windows real.**
+- Testes automatizados (`cargo test`), incluindo vetores de G733 copiados dos testes do projeto
+  original (bateria, firmware, equalizador, parâmetros de efeito) e um fone simulado conferindo
+  os bytes enviados, como a flag de gravação na flash.
+- Uso real em andamento no G733 e no G703 (veja o aviso no início): ainda não há garantia de
+  que todos os comandos funcionem em todas as versões de firmware.
 
 ## Licença e créditos
 
-MIT (veja `LICENSE`). Os créditos de terceiros estão no arquivo `NOTICE`.
+MIT (veja `LICENSE`). Os avisos de copyright de terceiros estão em `LICENSE` e `NOTICE`.
+
+- [felipearomani/g733-control](https://github.com/felipearomani/g733-control) (MIT, © Felipe Romani):
+  projeto original em Go de que este é um port (protocolo do G733 e estrutura da CLI).
+- [HolyJoey/Lghub](https://github.com/HolyJoey/Lghub) (MIT, © HolyJoey): referência para o mouse G703
+  (DPI, perfis, LED e aviso de DPI) e para o processamento do Blue VO!CE.
+- HeadsetControl, Solaar e libratbag: fontes de referência do protocolo HID++.
 
 Logi Hub é um projeto independente, **não afiliado, patrocinado nem endossado pela Logitech**. Logitech, Logi, G HUB, LIGHTSPEED e Blue VO!CE são marcas de seus respectivos donos.
-
-## Migração de versões antigas
-
-A pasta de dados mudou de `%APPDATA%\g733` para `%APPDATA%\LogiHub` (migrada sozinha na primeira execução). Quem já tinha o início automático ligado deve rodar `logihub uninstall`, `logihub voice uninstall` e `logihub mouse uninstall` com o executável antigo e depois `install` com o novo.
 
 ## Diagnóstico HID++ (Windows)
 
@@ -132,7 +136,7 @@ As três funções que iniciam com o Windows rodam, cada uma, a partir de uma c�
 | Blue VO!CE | `logihub-bluevoice.exe` | `logihub voice install` |
 | Aviso de DPI do mouse | `logihub-dpi.exe` | `logihub mouse install` |
 
-As cópias são criadas e atualizadas automaticamente quando o `logihub.exe` muda. Se a pasta não aceitar gravação, o processo roda como `logihub.exe`. Para migrar uma instalação antiga, encerre os processos (`logihub watch stop`, `logihub voice stop`, `logihub mouse watch stop`) e rode de novo os comandos `install` (ou ligue as opções de início com o Windows no app).
+As cópias são criadas e atualizadas automaticamente quando o `logihub.exe` muda. Se a pasta não aceitar gravação, o processo roda como `logihub.exe`.
 
 O ícone fica em `assets/` (SVG, PNG e ICO) e é usado pelo app desktop (`desktop/src-tauri/icons/`) e embutido no `logihub.exe`.
 
@@ -152,7 +156,7 @@ Com o modo background instalado, `install`, `mouse install` e `voice install` re
 
 ## Se o programa mudar de pasta
 
-As entradas de inicialização guardam o caminho completo do programa. `logihub repair` (o app desktop chama ao abrir) refaz as que apontam para um arquivo que não existe mais e troca entradas antigas pelo nome por função.
+As entradas de inicialização guardam o caminho completo do programa. `logihub repair` (o app desktop chama ao abrir) refaz as que apontam para um arquivo que não existe mais.
 
 ## Blue VO!CE e a DLL da Logitech
 
