@@ -466,6 +466,18 @@ function cleanNotes(raw) {
     .join("\n");
 }
 
+// Escolhas do usuário (guardadas no WebView, que o app mantém entre aberturas).
+const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
+function updateChoice() {
+  try { return { skip: localStorage.getItem("update.skip") || "", until: Number(localStorage.getItem("update.snoozeUntil")) || 0 }; }
+  catch (_) { return { skip: "", until: 0 }; }
+}
+function saveUpdateChoice(key, value) { try { localStorage.setItem(key, String(value)); } catch (_) { /* sem armazenamento: volta a avisar */ } }
+// O aviso automático só aparece se a versão não foi pulada e o "lembrar depois" já venceu.
+function shouldNotify(latest, choice, now) { return choice.skip !== latest && now >= choice.until; }
+
+function hideUpdateModal() { $("#update-modal").hidden = true; }
+
 function openUpdateModal() {
   if (!updateInfo) return;
   $("#update-modal-text").textContent = "A versão " + updateInfo.latest + " está disponível. Você usa a " + updateInfo.current + ".";
@@ -473,6 +485,7 @@ function openUpdateModal() {
   $("#update-error").hidden = true;
   $("#update-confirm").disabled = false;
   $("#update-cancel").disabled = false;
+  $("#update-skip").disabled = false;
   $("#update-confirm").textContent = "Atualizar agora";
   $("#update-modal").hidden = false;
 }
@@ -483,9 +496,11 @@ async function checkUpdate(manual) {
   try {
     const info = await invoke("check_update");
     updateInfo = info.available ? info : null;
-    $("#update-banner").hidden = !updateInfo;
-    if (updateInfo) $("#update-banner-text").textContent = "Nova versão " + info.latest + " disponível (você usa a " + info.current + ").";
-    status.textContent = info.available ? "Versão " + info.latest + " disponível." : "Você usa a versão mais recente (" + info.current + ").";
+    const notify = !!updateInfo && (manual || shouldNotify(info.latest, updateChoice(), Date.now()));
+    $("#update-banner").hidden = !notify;
+    if (notify) $("#update-banner-text").textContent = "Nova versão " + info.latest + " disponível (você usa a " + info.current + ").";
+    status.textContent = !info.available ? "Você usa a versão mais recente (" + info.current + ")."
+      : "Versão " + info.latest + " disponível" + (notify ? "." : " (aviso adiado ou versão pulada; use “Verificar agora” para atualizar).");
     if (manual && info.available) openUpdateModal();
   } catch (e) {
     if (manual) status.textContent = String(e); else console.warn(e);
@@ -496,11 +511,23 @@ async function checkUpdate(manual) {
 
 $("#update-check").onclick = () => checkUpdate(true);
 $("#update-banner-open").onclick = openUpdateModal;
-$("#update-cancel").onclick = () => { $("#update-modal").hidden = true; };
-$("#update-modal").addEventListener("click", e => { if (e.target.id === "update-modal" && !$("#update-cancel").disabled) $("#update-modal").hidden = true; });
+$("#update-cancel").onclick = () => {
+  saveUpdateChoice("update.snoozeUntil", Date.now() + UPDATE_SNOOZE_MS);
+  $("#update-banner").hidden = true;
+  hideUpdateModal();
+  toast("Aviso de atualização adiado por 24 horas");
+};
+$("#update-skip").onclick = () => {
+  if (updateInfo) saveUpdateChoice("update.skip", updateInfo.latest);
+  $("#update-banner").hidden = true;
+  hideUpdateModal();
+  toast("Versão " + (updateInfo ? updateInfo.latest : "") + " pulada. Aviso de novo só numa versão mais nova");
+};
+$("#update-modal").addEventListener("click", e => { if (e.target.id === "update-modal" && !$("#update-cancel").disabled) hideUpdateModal(); });
 $("#update-confirm").onclick = async () => {
   $("#update-confirm").disabled = true;
   $("#update-cancel").disabled = true;
+  $("#update-skip").disabled = true;
   $("#update-confirm").textContent = "Atualizando…";
   $("#update-error").hidden = true;
   // Para o que o app mantém em segundo plano antes de trocar os arquivos.
@@ -512,6 +539,7 @@ $("#update-confirm").onclick = async () => {
     $("#update-error").hidden = false;
     $("#update-confirm").disabled = false;
     $("#update-cancel").disabled = false;
+    $("#update-skip").disabled = false;
     $("#update-confirm").textContent = "Tentar de novo";
   }
 };
