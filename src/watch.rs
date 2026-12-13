@@ -73,7 +73,7 @@ fn finish(r: std::result::Result<(), String>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("logihub: {e}");
+            crate::errln!("logihub: {e}");
             1
         }
     }
@@ -85,6 +85,7 @@ fn pid_path() -> std::path::PathBuf {
 }
 
 /// Texto de `watch autostart`. A interface não depende dele, mas ajuda no terminal.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn describe_autostart(registered: bool, running: bool) -> String {
     format!(
         "inicialização: {}\nem execução: {}",
@@ -97,7 +98,7 @@ fn describe_autostart(registered: bool, running: bool) -> String {
 pub fn watch(background: bool) -> i32 {
     if !single_instance("logihub-watch") {
         if !background {
-            eprintln!("logihub: já existe um \"watch\" rodando");
+            crate::errln!("logihub: já existe um \"watch\" rodando");
         }
         return 1;
     }
@@ -110,7 +111,7 @@ pub fn watch(background: bool) -> i32 {
     if background {
         hide_console();
     } else {
-        println!("mantendo a iluminação definida ao reconectar (Ctrl+C para sair)");
+        crate::outln!("mantendo a iluminação definida ao reconectar (Ctrl+C para sair)");
     }
 
     let mut headset: Option<Headset> = None;
@@ -139,7 +140,7 @@ pub fn watch(background: bool) -> i32 {
             headset = None;
         }
         if !background && online != was_online {
-            println!("{}", if online { "fone conectado" } else { "fone desconectado" });
+            crate::outln!("{}", if online { "fone conectado" } else { "fone desconectado" });
         }
         was_online = online;
 
@@ -157,7 +158,7 @@ pub fn watch(background: bool) -> i32 {
                 let _ = crate::lights::save_lights(&desired_lights);
                 saved_stamp = saved_modified();
                 if !background {
-                    println!("configuração de iluminação capturada ({} zonas)", desired_lights.len());
+                    crate::outln!("configuração de iluminação capturada ({} zonas)", desired_lights.len());
                 }
             }
         }
@@ -166,7 +167,7 @@ pub fn watch(background: bool) -> i32 {
             if let Some(h) = &headset {
                 if let Err(e) = apply_lights(h, &desired_lights) {
                     if !background {
-                        eprintln!("logihub: falha ao apagar: {e}");
+                        crate::errln!("logihub: falha ao apagar: {e}");
                     }
                     headset = None;
                     policy.reset();
@@ -179,66 +180,21 @@ pub fn watch(background: bool) -> i32 {
 
 // --- Windows ----------------------------------------------------------------------
 
-#[cfg(windows)]
-#[link(name = "kernel32")]
-extern "system" {
-    fn FreeConsole() -> i32;
-    fn CreateMutexW(attrs: *const u8, initial_owner: i32, name: *const u16) -> *mut u8;
-    fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> *mut u8;
-    fn CloseHandle(handle: *mut u8) -> i32;
-}
-
-#[cfg(windows)]
+/// Desanexa o console (modos em segundo plano).
 pub fn hide_console() {
-    // SAFETY: chamada sem argumentos; apenas desanexa o console do processo.
-    unsafe {
-        FreeConsole();
-    }
+    crate::winsys::hide_console();
 }
 
-#[cfg(windows)]
+/// Tenta ser a única instância `instance_name`; o mutex vale até o processo sair.
 pub fn single_instance(instance_name: &str) -> bool {
-    const ERROR_ALREADY_EXISTS: i32 = 183;
-    let mutex_name = format!("Local\\{}\0", instance_name);
-    let name: Vec<u16> = mutex_name.encode_utf16().collect();
-    // SAFETY: `name` termina em zero; o handle fica aberto até o processo sair.
-    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
-    let err = std::io::Error::last_os_error().raw_os_error();
-    !handle.is_null() && err != Some(ERROR_ALREADY_EXISTS)
+    crate::winsys::single_instance(instance_name)
 }
 
 /// Há outro processo segurando o mutex `instance_name` (o mesmo de `single_instance`)?
-#[cfg(windows)]
 pub fn is_running(instance_name: &str) -> bool {
-    const SYNCHRONIZE: u32 = 0x0010_0000;
-    let mutex_name = format!("Local\\{}\0", instance_name);
-    let name: Vec<u16> = mutex_name.encode_utf16().collect();
-    // SAFETY: `name` termina em zero; o handle aberto é fechado logo em seguida.
-    unsafe {
-        let handle = OpenMutexW(SYNCHRONIZE, 0, name.as_ptr());
-        if handle.is_null() {
-            return false;
-        }
-        CloseHandle(handle);
-    }
-    true
+    crate::winsys::is_running(instance_name)
 }
 
-#[cfg(not(windows))]
-pub fn is_running(_instance_name: &str) -> bool {
-    false
-}
-
-#[cfg(not(windows))]
-pub fn hide_console() {}
-
-#[cfg(not(windows))]
-pub fn single_instance(_instance_name: &str) -> bool {
-    true
-}
-
-#[cfg(windows)]
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const RUN_VALUE: &str = "logihub-watch";
 
@@ -256,15 +212,9 @@ pub fn install(no_start: bool) -> Result<()> {
     // Roda como logihub-luzes.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
     let exe = crate::roles::launcher(crate::roles::Role::Lights);
     let line = format!("\"{}\" watch --background", exe.display());
-    let status = Command::new("reg")
-        .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])
-        .status()
-        .map_err(|e| Error::msg(format!("reg add: {e}")))?;
-    if !status.success() {
-        return Err(Error::msg("não foi possível gravar no registro"));
-    }
+    crate::winsys::autorun::set(RUN_VALUE, &line).map_err(Error::msg)?;
     if no_start {
-        println!("instalado: inicia com o Windows no próximo logon");
+        crate::outln!("instalado: inicia com o Windows no próximo logon");
         return Ok(());
     }
     Command::new(&exe)
@@ -275,22 +225,18 @@ pub fn install(no_start: bool) -> Result<()> {
         .creation_flags(DETACHED_PROCESS)
         .spawn()
         .map_err(|e| Error::msg(format!("iniciar: {e}")))?;
-    println!("instalado: inicia com o Windows e já está rodando");
-    println!("processo: {} (não mova o logihub.exe; se mover, rode \"install\" de novo)", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    crate::outln!("instalado: inicia com o Windows e já está rodando");
+    crate::outln!("processo: {} (não mova o logihub.exe; se mover, rode \"install\" de novo)", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     Ok(())
 }
 
 #[cfg(windows)]
 pub fn uninstall() -> Result<()> {
     use crate::hidpp::Error;
-    let status = std::process::Command::new("reg")
-        .args(["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])
-        .status()
-        .map_err(|e| Error::msg(format!("reg delete: {e}")))?;
-    if !status.success() {
-        return Err(Error::msg("nada para remover (ou o registro recusou)"));
+    if !crate::winsys::autorun::remove(RUN_VALUE).map_err(Error::msg)? {
+        return Err(Error::msg("nada para remover"));
     }
-    println!("removido da inicialização; \"logihub watch stop\" encerra o que estiver rodando");
+    crate::outln!("removido da inicialização; \"logihub watch stop\" encerra o que estiver rodando");
     Ok(())
 }
 
@@ -298,21 +244,17 @@ pub fn uninstall() -> Result<()> {
 #[cfg(windows)]
 fn cmd_stop() -> std::result::Result<(), String> {
     if crate::voice::stop_instance("logihub-watch", &pid_path(), "watch")? {
-        println!("watch encerrado");
+        crate::outln!("watch encerrado");
     } else {
-        println!("não há \"watch\" em execução");
+        crate::outln!("não há \"watch\" em execução");
     }
     Ok(())
 }
 
 #[cfg(windows)]
 fn cmd_autostart() -> std::result::Result<(), String> {
-    let out = std::process::Command::new("reg")
-        .args(["query", RUN_KEY, "/v", RUN_VALUE])
-        .output()
-        .map_err(|e| format!("reg query: {e}"))?;
-    let registered = out.status.success() && crate::voice::parse_run_entry(&String::from_utf8_lossy(&out.stdout), RUN_VALUE).is_some();
-    println!("{}", describe_autostart(registered, is_running("logihub-watch")));
+    let registered = crate::winsys::autorun::get(RUN_VALUE).is_some();
+    crate::outln!("{}", describe_autostart(registered, is_running("logihub-watch")));
     Ok(())
 }
 

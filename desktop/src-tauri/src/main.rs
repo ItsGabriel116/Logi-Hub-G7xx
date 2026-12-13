@@ -73,30 +73,11 @@ struct MouseWatchProcess {
     child: Mutex<Option<Child>>,
 }
 
-#[cfg(windows)]
-#[link(name = "kernel32")]
-extern "system" {
-    fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> *mut std::ffi::c_void;
-    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-}
-
 /// Há um logihub.exe segurando o mutex `instance` (por exemplo, o `voice run` ou o `watch` que o
 /// Windows iniciou no logon)? É o mesmo mutex que o logihub.exe usa para permitir uma única instância.
-#[cfg(windows)]
 fn instance_running(instance: &str) -> bool {
-    const SYNCHRONIZE: u32 = 0x0010_0000;
-    let name: Vec<u16> = format!("Local\\{instance}\0").encode_utf16().collect();
-    // SAFETY: `name` termina em zero; o handle aberto é fechado em seguida.
-    unsafe {
-        let handle = OpenMutexW(SYNCHRONIZE, 0, name.as_ptr());
-        if handle.is_null() { return false; }
-        CloseHandle(handle);
-    }
-    true
+    logihub::watch::is_running(instance)
 }
-
-#[cfg(not(windows))]
-fn instance_running(_instance: &str) -> bool { false }
 
 fn voice_running() -> bool { instance_running("logihub-voice") }
 fn watch_running() -> bool { instance_running("logihub-watch") }
@@ -122,11 +103,9 @@ fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
-// Mesmo roles.rs do logihub.exe: as funções em segundo plano rodam como logihub-luzes.exe,
-// logihub-bluevoice.exe e logihub-dpi.exe, e não todas como "logihub.exe".
-#[allow(dead_code)]
-#[path = "../../../roles.rs"]
-mod roles;
+// As funções em segundo plano rodam como logihub-luzes.exe, logihub-bluevoice.exe e logihub-dpi.exe
+// (cópias do logihub.exe), e não todas como "logihub.exe": veja `logihub::roles`.
+use logihub::roles;
 
 /// Executável com o nome da função (cópia do logihub.exe ao lado do aplicativo).
 fn role_exe(role: roles::Role) -> Result<PathBuf, String> {
@@ -154,20 +133,30 @@ fn read_log(path: &PathBuf) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| format!("Não foi possível ler o log: {e}"))
 }
 
+/// Roda um comando curto da biblioteca no próprio processo (sem abrir um logihub.exe) e devolve o texto
+/// que ele escreveria no terminal. Os comandos que ficam em execução (watch, voice run...) não passam
+/// por aqui: têm processo próprio, iniciado pelos comandos `start_*`.
+fn run_in_process(args: &[&str]) -> Result<String, String> {
+    let outcome = logihub::cli::run_captured(args.iter().map(|a| a.to_string()).collect());
+    let mut text = outcome.stdout;
+    let err = outcome.stderr.trim();
+    if !err.is_empty() {
+        if !text.is_empty() { text.push('\n'); }
+        text.push_str(err);
+    }
+    if outcome.code == 0 {
+        Ok(if text.trim().is_empty() { "Comando concluído.".into() } else { text })
+    } else {
+        Err(if text.trim().is_empty() { format!("Comando terminou com código {}.", outcome.code) } else { text })
+    }
+}
+
 #[tauri::command]
 async fn run_cli(args: Vec<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if args.is_empty() { return Err("Nenhum comando informado.".into()); }
-        let output = quiet(Command::new(cli_path()?).args(args)).stdin(Stdio::null()).output()
-            .map_err(|e| format!("Não foi possível executar o logihub: {e}"))?;
-        let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-        let err = String::from_utf8_lossy(&output.stderr);
-        if !err.trim().is_empty() { if !text.is_empty() { text.push('\n'); } text.push_str(err.trim()); }
-        if output.status.success() {
-            Ok(if text.trim().is_empty() { "Comando concluído.".into() } else { text })
-        } else {
-            Err(if text.trim().is_empty() { format!("Comando terminou com código {}.", output.status) } else { text })
-        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        run_in_process(&args)
     }).await.map_err(|e| format!("A consulta ao logihub falhou: {e}"))?
 }
 
@@ -213,13 +202,7 @@ fn stop_audio(state: State<'_, AudioProcess>) -> Result<String, String> {
         if voice_running() {
             if hub_running() { return Ok(HUB_MESSAGE.into()); }
             // Processo iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
-            let out = quiet(Command::new(cli_path()?).args(["voice", "stop"])).stdin(Stdio::null()).output()
-                .map_err(|e| format!("Não foi possível encerrar o áudio: {e}"))?;
-            return if out.status.success() {
-                Ok("Processamento de áudio encerrado.".into())
-            } else {
-                Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-            };
+            return run_in_process(&["voice", "stop"]).map(|_| "Processamento de áudio encerrado.".to_string());
         }
         return Ok("O processamento não está em execução.".into());
     };
@@ -293,13 +276,7 @@ fn stop_watch(state: State<'_, WatchProcess>) -> Result<String, String> {
         if watch_running() {
             if hub_running() { return Ok(HUB_MESSAGE.into()); }
             // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
-            let out = quiet(Command::new(cli_path()?).args(["watch", "stop"])).stdin(Stdio::null()).output()
-                .map_err(|e| format!("Não foi possível encerrar o watch: {e}"))?;
-            return if out.status.success() {
-                Ok("Monitor de reconexão encerrado.".into())
-            } else {
-                Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-            };
+            return run_in_process(&["watch", "stop"]).map(|_| "Monitor de reconexão encerrado.".to_string());
         }
         return Ok("O monitor não está em execução.".into());
     };
@@ -355,13 +332,7 @@ fn stop_mouse_watch(state: State<'_, MouseWatchProcess>) -> Result<String, Strin
     if mouse_watch_running() {
         if hub_running() { return Ok(HUB_MESSAGE.into()); }
         // Iniciado fora do aplicativo (inicialização do Windows): quem encerra é o logihub.exe.
-        let out = quiet(Command::new(cli_path()?).args(["mouse", "watch", "stop"])).stdin(Stdio::null()).output()
-            .map_err(|e| format!("Não foi possível encerrar o aviso de DPI: {e}"))?;
-        return if out.status.success() {
-            Ok("Aviso de troca de DPI desativado.".into())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        };
+        return run_in_process(&["mouse", "watch", "stop"]).map(|_| "Aviso de troca de DPI desativado.".to_string());
     }
     Ok("O aviso de DPI não está em execução.".into())
 }

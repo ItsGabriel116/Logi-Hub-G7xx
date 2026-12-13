@@ -135,7 +135,7 @@ impl Notifier {
                 let _ = c.kill();
             }
         }
-        eprintln!("[aviso] {title}: {body}");
+        crate::errln!("[aviso] {title}: {body}");
     }
 
     /// Fecha a entrada e espera o PowerShell terminar de mostrar (uso em comandos de uma vez só).

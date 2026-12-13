@@ -53,18 +53,16 @@ jobs:
           }
 
       - name: Build Logi Hub desktop app
-        run: cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
+        run: cargo build --release -p logihub-desktop
 
-      - name: Stage CLI beside desktop app
+      - name: Show executables (CLI and desktop share target/release in the workspace)
         shell: pwsh
-        run: |
-          Copy-Item "target/release/logihub.exe" "desktop/src-tauri/target/release/logihub.exe" -Force
-          Get-Item "desktop/src-tauri/target/release/logihub-desktop.exe", "desktop/src-tauri/target/release/logihub.exe" | Format-Table FullName, Length
+        run: Get-Item "target/release/logihub-desktop.exe", "target/release/logihub.exe" | Format-Table FullName, Length
 
       - name: Check that no proprietary DLL is bundled
         shell: pwsh
         run: |
-          $dll = Get-ChildItem "desktop/src-tauri/target/release" -Filter "logi_audio*.dll" -ErrorAction SilentlyContinue
+          $dll = Get-ChildItem "target/release" -Filter "logi_audio*.dll" -ErrorAction SilentlyContinue
           if ($dll) { throw "A DLL da Logitech não deve acompanhar o aplicativo: $($dll.FullName -join ', ')" }
 
       - name: Upload desktop application
@@ -72,7 +70,7 @@ jobs:
         with:
           name: logi-hub-desktop-windows-x64
           path: |
-            desktop/src-tauri/target/release/logihub-desktop.exe
-            desktop/src-tauri/target/release/logihub.exe
+            target/release/logihub-desktop.exe
+            target/release/logihub.exe
           if-no-files-found: error
           retention-days: 7

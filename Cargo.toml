@@ -1,23 +1,43 @@
-[package]
-name = "logihub"
+[workspace]
+members = [".", "desktop/src-tauri"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
-description = "Logi Hub: controle de periféricos Logitech (G733, G703) via HID++ sem G HUB. Baseado no g733-control (MIT)."
 license = "MIT"
 
+[package]
+name = "logihub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Logi Hub: controle de periféricos Logitech (G733, G703) via HID++ sem G HUB. Baseado no g733-control (MIT)."
 build = "build.rs"
+
+# Biblioteca: toda a lógica (HID++, EQ, luzes, mouse, Blue VO!CE). A CLI e o app desktop usam esta mesma base.
+[lib]
+name = "logihub"
+path = "src/lib.rs"
 
 [[bin]]
 name = "logihub"
-path = "main.rs"
+path = "src/main.rs"
 
-[target.'cfg(windows)'.build-dependencies]
+[build-dependencies]
 embed-resource = "2"
 
-# Windows: backend HID nativo em Rust (sem compilador C).
+# Windows: backend HID nativo em Rust (sem compilador C), registro e processos sem chamar reg/tasklist.
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "2", default-features = false, features = ["windows-native"] }
 cpal = "0.15"
+winreg = "0.52"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }
 
 # Linux/macOS: só para poder compilar e testar fora do Windows.
 [target.'cfg(not(windows))'.dependencies]
@@ -27,5 +47,10 @@ hidapi = { version = "2" }
 opt-level = "z"
 lto = true
 codegen-units = 1
-panic = "abort"
+# Sem panic = "abort": o app desktop chama a biblioteca no próprio processo e precisa
+# sobreviver (e mostrar o erro) se um comando entrar em pânico.
 strip = true
+
+# O app desktop não precisa do tamanho mínimo; a interface e o webview ficam mais ágeis assim.
+[profile.release.package.logihub-desktop]
+opt-level = 3

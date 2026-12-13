@@ -49,21 +49,82 @@ português (luzes, bateria...).
     )
 }
 
+/// Resultado de [`run_captured`]: código de saída e o texto que o comando escreveria no terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// O comando fica em execução até ser encerrado (monitores e Blue VO!CE)? Esses não podem rodar dentro
+/// de outro programa: quem os inicia é um processo próprio (o app desktop os abre pelos botões).
+fn keeps_running(args: &[String]) -> bool {
+    let word = |i: usize| args.get(i).map(|a| a.to_lowercase());
+    let second = word(1);
+    let second = second.as_deref();
+    let management = |s: Option<&str>| {
+        matches!(
+            s,
+            Some("stop" | "parar" | "autostart" | "inicializacao" | "inicialização" | "install" | "instalar" | "uninstall" | "desinstalar")
+        )
+    };
+    match word(0).as_deref() {
+        Some("watch" | "vigiar" | "background" | "segundo-plano") => !management(second),
+        Some("voice" | "voz") => matches!(second, Some("run" | "rodar" | "iniciar")),
+        Some("mouse" | "g703") => {
+            matches!(second, Some("watch" | "vigiar")) && !management(word(2).as_deref())
+        }
+        _ => false,
+    }
+}
+
+/// Como [`run`], mas no próprio processo e devolvendo o texto em vez de escrevê-lo no terminal.
+/// É o que o app desktop usa: não abre um `logihub.exe` a cada comando.
+///
+/// Os comandos rodam um de cada vez (o dongle LIGHTSPEED não gosta de conversas simultâneas) e um pânico
+/// vira código 101 com a mensagem em `stderr`, sem derrubar o programa que chamou.
+pub fn run_captured(args: Vec<String>) -> Outcome {
+    use std::sync::Mutex;
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    if keeps_running(&args) {
+        return Outcome {
+            code: 2,
+            stdout: String::new(),
+            stderr: "esse comando fica em execução e não pode rodar dentro do aplicativo; use o botão correspondente ou o logihub.exe".into(),
+        };
+    }
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (result, text) = crate::output::capture(|| run(args));
+    match result {
+        Ok(code) => Outcome { code, stdout: text.stdout, stderr: text.stderr },
+        Err(_) => {
+            let mut stderr = text.stderr;
+            if !stderr.is_empty() && !stderr.ends_with('\n') {
+                stderr.push('\n');
+            }
+            stderr.push_str("erro interno: o comando falhou inesperadamente");
+            Outcome { code: 101, stdout: text.stdout, stderr }
+        }
+    }
+}
+
 /// Executa um subcomando e devolve o código de saída do processo.
 pub fn run(args: Vec<String>) -> i32 {
     let Some(first) = args.first() else {
-        print!("{}", usage());
+        crate::out!("{}", usage());
         return 0;
     };
     let cmd = first.to_lowercase();
     let rest = &args[1..];
     match cmd.as_str() {
         "-h" | "--help" | "help" | "ajuda" => {
-            print!("{}", usage());
+            crate::out!("{}", usage());
             return 0;
         }
         "-v" | "--version" | "version" | "versao" | "versão" => {
-            println!("logihub {VERSION}");
+            crate::outln!("logihub {VERSION}");
             return 0;
         }
         // O monitor não exige que o headset esteja conectado para iniciar.
@@ -74,7 +135,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "repair" | "reparar" => {
             let changed = crate::startup::repair();
             for line in &changed {
-                println!("reparado: {line}");
+                crate::outln!("reparado: {line}");
             }
             return 0;
         }
@@ -95,7 +156,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "swcontrol-test" => sw_control_test,
         "swcontrol-test-onebyte" => sw_control_test_onebyte,
         _ => {
-            eprintln!("logihub: comando desconhecido {cmd:?} (veja logihub help)");
+            crate::errln!("logihub: comando desconhecido {cmd:?} (veja logihub help)");
             return 2;
         }
     };
@@ -103,14 +164,14 @@ pub fn run(args: Vec<String>) -> i32 {
     let h = match Headset::open() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("logihub: dongle não encontrado: {}", explain(&e));
+            crate::errln!("logihub: dongle não encontrado: {}", explain(&e));
             return 1;
         }
     };
     match command(&h, &Args::parse(rest)) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("logihub: {}", explain(&e));
+            crate::errln!("logihub: {}", explain(&e));
             1
         }
     }
@@ -120,7 +181,7 @@ fn finish(r: Result<()>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("logihub: {e}");
+            crate::errln!("logihub: {e}");
             1
         }
     }
@@ -196,7 +257,7 @@ fn battery_text(b: &crate::g733::Battery) -> String {
 }
 
 fn battery(h: &Headset, _: &Args) -> Result<()> {
-    println!("{}", battery_text(&h.battery()?));
+    crate::outln!("{}", battery_text(&h.battery()?));
     Ok(())
 }
 
@@ -217,8 +278,8 @@ fn auto_off_text(min: i32) -> String {
 
 fn status(h: &Headset, _: &Args) -> Result<()> {
     h.ping()?;
-    println!("{}", h.name().unwrap_or_default());
-    let row = |k: &str, v: String| println!("  {k:<16} {v}");
+    crate::outln!("{}", h.name().unwrap_or_default());
+    let row = |k: &str, v: String| crate::outln!("  {k:<16} {v}");
     if let Ok(b) = h.battery() {
         row("Bateria", battery_text(&b));
     }
@@ -246,30 +307,30 @@ fn status(h: &Headset, _: &Args) -> Result<()> {
 
 fn info(h: &Headset, _: &Args) -> Result<()> {
     h.ping()?;
-    println!("{}  (046d:{:04x})", h.name().unwrap_or_default(), h.product_id);
+    crate::outln!("{}  (046d:{:04x})", h.name().unwrap_or_default(), h.product_id);
     if let Ok(fw) = h.firmware() {
         for f in fw {
-            println!("  {f}");
+            crate::outln!("  {f}");
         }
     }
-    println!("\nFeatures HID++");
+    crate::outln!("\nFeatures HID++");
     let (features, err) = h.features();
     for f in &features {
-        println!("  #{:<2} 0x{:04x} v{:<2} {}", f.index, f.id, f.version, f.name);
+        crate::outln!("  #{:<2} 0x{:04x} v{:<2} {}", f.index, f.id, f.version, f.name);
     }
     if let Some(e) = err {
         return Err(e);
     }
     if let Ok(zones) = h.zones() {
-        println!("\nZonas de LED");
+        crate::outln!("\nZonas de LED");
         for z in &zones {
             let effs: Vec<String> = z.effects.iter().map(|e| e.to_string()).collect();
-            println!("  {} {:<7} loc 0x{:04x}  efeitos: {}", z.index, z.name(), z.location, effs.join(", "));
+            crate::outln!("  {} {:<7} loc 0x{:04x}  efeitos: {}", z.index, z.name(), z.location, effs.join(", "));
         }
     }
     if let Ok(eqi) = h.eq_info() {
         let bands: Vec<String> = eqi.bands.iter().map(|b| band_label(*b)).collect();
-        println!(
+        crate::outln!(
             "\nEqualizador  {} bandas ({} Hz), {:+} a {:+} dB",
             eqi.bands.len(),
             bands.join(" "),
@@ -285,8 +346,8 @@ fn lights(h: &Headset, a: &Args) -> Result<()> {
     let Some(effect_name) = a.pos.first() else {
         for z in &zones {
             match h.light(z.index) {
-                Ok(l) => println!("{:<7} {}", z.name(), l),
-                Err(e) => println!("{:<7} ? ({})", z.name(), e),
+                Ok(l) => crate::outln!("{:<7} {}", z.name(), l),
+                Err(e) => crate::outln!("{:<7} ? ({})", z.name(), e),
             }
         }
         return Ok(());
@@ -322,25 +383,25 @@ fn lights(h: &Headset, a: &Args) -> Result<()> {
     let mut chosen: Vec<(u8, Light)> = Vec::new();
     for z in &targets {
         if !z.supports(effect) {
-            println!("{:<7} não suporta {}, ignorando", z.name(), effect.label());
+            crate::outln!("{:<7} não suporta {}, ignorando", z.name(), effect.label());
             continue;
         }
         h.set_light(z.index, &l, persist).map_err(|e| Error::msg(format!("{}: {e}", z.name())))?;
         applied += 1;
         chosen.push((z.index, l));
-        println!("{:<7} {}", z.name(), l);
+        crate::outln!("{:<7} {}", z.name(), l);
     }
     if applied == 0 {
         return Err(Error::msg("nenhuma zona foi alterada"));
     }
     // Guarda a escolha: o monitor (`watch`) a reaplica depois de atualizações e religamentos.
     if let Err(e) = crate::lights::save_lights(&chosen) {
-        eprintln!("aviso: não consegui salvar a iluminação escolhida: {e}");
+        crate::errln!("aviso: não consegui salvar a iluminação escolhida: {e}");
     }
     if persist {
-        println!("(gravado na memória do fone)");
+        crate::outln!("(gravado na memória do fone)");
     } else {
-        println!("(temporário: volta ao normal quando o fone desligar)");
+        crate::outln!("(temporário: volta ao normal quando o fone desligar)");
     }
     Ok(())
 }
@@ -363,7 +424,7 @@ fn pick_zones(zones: &[Zone], sel: &str) -> Result<Vec<Zone>> {
 
 fn sidetone(h: &Headset, a: &Args) -> Result<()> {
     let Some(arg) = a.pos.first() else {
-        println!("{}%", h.sidetone()?);
+        crate::outln!("{}%", h.sidetone()?);
         return Ok(());
     };
     let v = arg
@@ -373,7 +434,7 @@ fn sidetone(h: &Headset, a: &Args) -> Result<()> {
         .filter(|v| (0..=100).contains(v))
         .ok_or_else(|| Error::msg(format!("sidetone deve ficar entre 0 e 100, recebeu {arg:?}")))?;
     h.set_sidetone(v)?;
-    println!("sidetone {v}%");
+    crate::outln!("sidetone {v}%");
     Ok(())
 }
 
@@ -387,7 +448,7 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
         }
         "presets" => {
             for p in EQ_PRESETS.iter() {
-                println!("  {:<20} {:?}", p.name, p.gains(info.bands.len()));
+                crate::outln!("  {:<20} {:?}", p.name, p.gains(info.bands.len()));
             }
             return Ok(());
         }
@@ -424,7 +485,7 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
         other => return Err(Error::msg(format!("subcomando de eq desconhecido {other:?}"))),
     };
     if let Err(e) = h.set_eq(&gains) {
-        eprintln!("dica: rode \"logihub eq diagnose\" e guarde o resultado para investigar a recusa do equalizador");
+        crate::errln!("dica: rode \"logihub eq diagnose\" e guarde o resultado para investigar a recusa do equalizador");
         return Err(e);
     }
     print_eq(&info.bands, &gains);
@@ -436,33 +497,33 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
 fn eq_diagnose(h: &Headset, info: &crate::eq::EqInfo) -> Result<()> {
     let raw = h.raw(FEAT_EQ, 0, &[])?;
     let text: Vec<String> = raw.iter().map(|b| format!("{b:02x}")).collect();
-    println!("getInfo (bruto): {}", text.join(" "));
-    println!("bandas: {:?} Hz  faixa: {:+}..{:+} dB", info.bands, info.min, info.max);
+    crate::outln!("getInfo (bruto): {}", text.join(" "));
+    crate::outln!("bandas: {:?} Hz  faixa: {:+}..{:+} dB", info.bands, info.min, info.max);
     let current = h.eq()?;
-    println!("ganhos atuais: {current:?}");
-    println!("regravando os ganhos atuais com cada modo (o som não muda):");
+    crate::outln!("ganhos atuais: {current:?}");
+    crate::outln!("regravando os ganhos atuais com cada modo (o som não muda):");
     for (mode, result) in h.eq_write_probe(&current)? {
         match result {
-            Ok(()) => println!("  modo 0x{mode:02x}: aceito"),
-            Err(e) => println!("  modo 0x{mode:02x}: recusado ({})", explain(&e)),
+            Ok(()) => crate::outln!("  modo 0x{mode:02x}: aceito"),
+            Err(e) => crate::outln!("  modo 0x{mode:02x}: recusado ({})", explain(&e)),
         }
     }
     Ok(())
 }
 
 fn print_eq(bands: &[i32], gains: &[i32]) {
-    println!("Preset: {}", preset_name(gains));
+    crate::outln!("Preset: {}", preset_name(gains));
     for (i, hz) in bands.iter().enumerate() {
         let g = gains.get(i).copied().unwrap_or(0);
         let pos = "█".repeat(g.max(0) as usize);
         let neg = "█".repeat((-g).max(0) as usize);
-        println!("  {:>6} Hz  {:+3} dB  {:>12}|{:<12}", band_label(*hz), g, neg, pos);
+        crate::outln!("  {:>6} Hz  {:+3} dB  {:>12}|{:<12}", band_label(*hz), g, neg, pos);
     }
 }
 
 fn auto_off(h: &Headset, a: &Args) -> Result<()> {
     let Some(arg) = a.pos.first() else {
-        println!("{}", auto_off_text(h.auto_off()?));
+        crate::outln!("{}", auto_off_text(h.auto_off()?));
         return Ok(());
     };
     let v = arg
@@ -471,7 +532,7 @@ fn auto_off(h: &Headset, a: &Args) -> Result<()> {
         .filter(|v| (0..=255).contains(v))
         .ok_or_else(|| Error::msg(format!("minutos deve ficar entre 0 e 255, recebeu {arg:?}")))?;
     h.set_auto_off(v)?;
-    println!("auto-desligar: {}", auto_off_text(v));
+    crate::outln!("auto-desligar: {}", auto_off_text(v));
     Ok(())
 }
 
@@ -492,7 +553,7 @@ fn raw(h: &Headset, a: &Args) -> Result<()> {
     }
     let r = h.raw(fid, func, &params)?;
     let text: Vec<String> = r.iter().map(|b| format!("{b:02x}")).collect();
-    println!("{}", text.join(" "));
+    crate::outln!("{}", text.join(" "));
     Ok(())
 }
 
@@ -502,21 +563,21 @@ fn sw_control_test(h: &Headset, _: &Args) -> Result<()> {
     const LED_FEATURE: u16 = 0x8070;
 
     let before = h.raw(LED_FEATURE, 7, &[])?;
-    println!("GetSWControl antes: {:02x} {:02x}", before[0], before[1]);
+    crate::outln!("GetSWControl antes: {:02x} {:02x}", before[0], before[1]);
 
     let set_reply = h.raw(LED_FEATURE, 8, &[0x01, 0x01])?;
-    println!("Resposta SetSWControl: {:02x} {:02x}", set_reply[0], set_reply[1]);
+    crate::outln!("Resposta SetSWControl: {:02x} {:02x}", set_reply[0], set_reply[1]);
 
     let after = h.raw(LED_FEATURE, 7, &[])?;
-    println!("GetSWControl depois (mesma conexão): {:02x} {:02x}", after[0], after[1]);
+    crate::outln!("GetSWControl depois (mesma conexão): {:02x} {:02x}", after[0], after[1]);
 
     if after[0] != 0 {
         let release_reply = h.raw(LED_FEATURE, 8, &[0x00, 0x00])?;
-        println!("Resposta ao devolver controle ao firmware: {:02x} {:02x}", release_reply[0], release_reply[1]);
+        crate::outln!("Resposta ao devolver controle ao firmware: {:02x} {:02x}", release_reply[0], release_reply[1]);
         let released = h.raw(LED_FEATURE, 7, &[])?;
-        println!("GetSWControl após liberação: {:02x} {:02x}", released[0], released[1]);
+        crate::outln!("GetSWControl após liberação: {:02x} {:02x}", released[0], released[1]);
     } else {
-        println!("O controle por software não foi confirmado; nenhuma liberação adicional foi enviada.");
+        crate::outln!("O controle por software não foi confirmado; nenhuma liberação adicional foi enviada.");
     }
     Ok(())
 }
@@ -528,27 +589,65 @@ fn sw_control_test_onebyte(h: &Headset, _: &Args) -> Result<()> {
     const LED_FEATURE: u16 = 0x8070;
 
     let before = h.raw(LED_FEATURE, 7, &[])?;
-    println!("GetSWControl antes: {:02x} {:02x}", before[0], before[1]);
+    crate::outln!("GetSWControl antes: {:02x} {:02x}", before[0], before[1]);
 
     let set_reply = h.raw(LED_FEATURE, 8, &[0x01])?;
-    println!("Resposta SetSWControl (um byte): {:02x} {:02x}", set_reply[0], set_reply[1]);
+    crate::outln!("Resposta SetSWControl (um byte): {:02x} {:02x}", set_reply[0], set_reply[1]);
 
     let after = h.raw(LED_FEATURE, 7, &[])?;
-    println!("GetSWControl depois (mesma conexão): {:02x} {:02x}", after[0], after[1]);
+    crate::outln!("GetSWControl depois (mesma conexão): {:02x} {:02x}", after[0], after[1]);
 
     if after[0] != 0 {
         let release_reply = h.raw(LED_FEATURE, 8, &[0x00])?;
-        println!("Resposta ao devolver controle ao firmware: {:02x} {:02x}", release_reply[0], release_reply[1]);
+        crate::outln!("Resposta ao devolver controle ao firmware: {:02x} {:02x}", release_reply[0], release_reply[1]);
         let released = h.raw(LED_FEATURE, 7, &[])?;
-        println!("GetSWControl após liberação: {:02x} {:02x}", released[0], released[1]);
+        crate::outln!("GetSWControl após liberação: {:02x} {:02x}", released[0], released[1]);
     } else {
-        println!("Formato de um byte também não ativou o controle; nenhum segundo comando foi enviado.");
+        crate::outln!("Formato de um byte também não ativou o controle; nenhum segundo comando foi enviado.");
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{keeps_running, run_captured};
+
+    fn argv(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn long_running_commands_are_recognised() {
+        assert!(keeps_running(&argv(&["watch"])));
+        assert!(keeps_running(&argv(&["watch", "--background"])));
+        assert!(keeps_running(&argv(&["voice", "run", "--monitor", "G733"])));
+        assert!(keeps_running(&argv(&["mouse", "watch"])));
+        assert!(keeps_running(&argv(&["background"])));
+        assert!(!keeps_running(&argv(&["watch", "stop"])));
+        assert!(!keeps_running(&argv(&["voice", "autostart"])));
+        assert!(!keeps_running(&argv(&["voice", "show"])));
+        assert!(!keeps_running(&argv(&["mouse", "watch", "stop"])));
+        assert!(!keeps_running(&argv(&["background", "install"])));
+        assert!(!keeps_running(&argv(&["status"])));
+        assert!(!keeps_running(&[]));
+    }
+
+    #[test]
+    fn run_captured_returns_the_text_instead_of_printing_it() {
+        let done = run_captured(argv(&["version"]));
+        assert_eq!(done.code, 0);
+        assert!(done.stdout.starts_with("logihub "), "{:?}", done.stdout);
+        assert!(done.stderr.is_empty());
+    }
+
+    #[test]
+    fn run_captured_refuses_commands_that_never_end() {
+        let refused = run_captured(argv(&["watch"]));
+        assert_eq!(refused.code, 2);
+        assert!(refused.stdout.is_empty());
+        assert!(refused.stderr.contains("fica em execução"));
+    }
+
     use super::*;
     use crate::lights::test_zone;
 

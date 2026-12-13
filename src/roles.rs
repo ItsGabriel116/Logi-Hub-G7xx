@@ -13,7 +13,7 @@
 //!
 //! As cópias são criadas (e atualizadas, se o `logihub.exe` mudou) na hora de iniciar. Se a pasta não
 //! aceitar gravação, o processo roda como `logihub.exe`, como antes. Este arquivo só usa a biblioteca
-//! padrão porque o app desktop também o inclui (`include!`).
+//! padrão e não depende dos outros módulos.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,22 +51,32 @@ pub fn is_logihub_name(name: &str) -> bool {
     name == BASE_NAME || Role::ALL.iter().any(|r| r.exe_name() == name)
 }
 
-/// O `logihub.exe` original, mesmo quando este processo é uma das cópias.
+/// O `logihub.exe` original, mesmo quando este processo é uma das cópias por função ou o app desktop
+/// (que chama esta biblioteca no próprio processo e mora ao lado do `logihub.exe`).
 pub fn base_exe() -> PathBuf {
     let Ok(current) = std::env::current_exe() else {
         return PathBuf::from(BASE_NAME);
     };
-    let is_copy = current
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .is_some_and(|n| Role::ALL.iter().any(|r| r.exe_name() == n));
-    if is_copy {
-        let base = current.with_file_name(BASE_NAME);
-        if base.is_file() {
-            return base;
+    let name = current.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if name == BASE_NAME {
+        return current;
+    }
+    // Uma cópia por função ou o app desktop: o logihub.exe está na mesma pasta (ou em resources/).
+    let beside = current.with_file_name(BASE_NAME);
+    if beside.is_file() {
+        return beside;
+    }
+    if let Some(resources) = current.parent().map(|dir| dir.join("resources").join(BASE_NAME)) {
+        if resources.is_file() {
+            return resources;
         }
     }
-    current
+    // Sem logihub.exe por perto: copiar o próprio programa como "logihub-luzes.exe" abriria a janela do
+    // app no logon, então devolve só o nome (a cópia por função falha e a entrada fica sem arquivo).
+    if Role::ALL.iter().any(|r| r.exe_name() == name) {
+        return current;
+    }
+    PathBuf::from(BASE_NAME)
 }
 
 /// Executável com o nome da função, pronto para iniciar. Nunca falha: sem cópia possível, devolve o

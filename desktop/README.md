@@ -9,9 +9,12 @@ Aplicação desktop em Tauri 2 para controlar periféricos Logitech sem G HUB.
 ## Compilação no Windows
 
 1. Instale os pré-requisitos do Tauri 2: Rust stable, Microsoft C++ Build Tools e WebView2 Runtime.
-2. Na raiz, compile o backend atual com cargo build --release.
-3. Compile a interface com cargo build --release --manifest-path desktop/src-tauri/Cargo.toml.
-4. Mantenha logihub.exe ao lado de logihub-desktop.exe.
+2. Na raiz do repositório (é um workspace Cargo): `cargo build --release --workspace`.
+3. `logihub-desktop.exe` e `logihub.exe` saem juntos em `target/release/`; mantenha-os lado a lado.
+
+O app chama a biblioteca `logihub` no próprio processo (comandos curtos, como status e ajustes), em vez de abrir um
+`logihub.exe` a cada consulta. Só os processos que ficam em segundo plano (luzes, Blue VO!CE, aviso de DPI) ainda
+são iniciados a partir do `logihub.exe`, cada um com o nome da sua função.
 
 A DLL original da Logitech não é incluída e precisa estar disponível localmente.
 
