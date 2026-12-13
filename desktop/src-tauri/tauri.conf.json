@@ -1,28 +1,40 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Logi Hub",
-  "version": "0.1.0",
   "identifier": "com.itsgabriel116.logihub",
-  "build": { "frontendDist": "../ui" },
+  "build": {
+    "frontendDist": "../ui"
+  },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{
-      "title": "Logi Hub",
-      "width": 1180,
-      "height": 780,
-      "minWidth": 980,
-      "minHeight": 680,
-      "resizable": true,
-      "backgroundColor": "#101216"
-    }],
+    "windows": [
+      {
+        "title": "Logi Hub",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 980,
+        "minHeight": 680,
+        "resizable": true,
+        "backgroundColor": "#101216"
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "category": "Utility",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
   }
 }

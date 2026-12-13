@@ -51,11 +51,30 @@ O aviso usa um PowerShell 5.1 em segundo plano (sem dependências). Se algo falh
 
 ```
 winget install Rustlang.Rustup        (ou baixe em https://rustup.rs)
-cargo build --release
+cargo build --release --workspace
 ```
 
-O executável fica em `target\release\logihub.exe` (a interface desktop é o `logihub-desktop.exe`, que precisa do `logihub.exe` na mesma pasta). Não precisa de compilador C:
-no Windows o crate `hidapi` usa o backend nativo (`windows-native`).
+O projeto é um workspace Cargo: a CLI (`logihub.exe`) e a interface desktop (`logihub-desktop.exe`) saem juntas
+em `target\release\`. Só a CLI: `cargo build --release`. Só a interface: `cargo build --release -p logihub-desktop`
+(precisa do Microsoft C++ Build Tools e do WebView2 Runtime, como todo app Tauri 2). A interface usa a biblioteca
+no próprio processo, mas ainda precisa do `logihub.exe` na mesma pasta para iniciar os processos em segundo plano
+(luzes, Blue VO!CE, aviso de DPI). Não precisa de compilador C no backend HID: no Windows o crate `hidapi` usa o
+backend nativo (`windows-native`).
+
+Testes (rodam em qualquer sistema): `cargo test -p logihub`.
+
+## Estrutura do projeto
+
+```
+Cargo.toml              workspace (versão e edição compartilhadas)
+src/lib.rs              biblioteca `logihub`: toda a lógica
+src/main.rs             CLI: só chama logihub::cli::run
+src/cli.rs              comandos; `run_captured` roda um comando no próprio processo e devolve o texto
+src/output.rs           macros out!/outln!/errln! (terminal na CLI, texto capturado no app)
+src/winsys.rs           Windows nativo: chave Run (winreg), processos por PID, instância única, console
+src/hidpp.rs, g733.rs, mouse.rs, eq.rs, lights.rs, bluevoice/...   protocolo e dispositivos
+desktop/src-tauri/      app Tauri (usa a biblioteca); desktop/ui/ é a interface em HTML/CSS/JS
+```
 
 ## Uso
 

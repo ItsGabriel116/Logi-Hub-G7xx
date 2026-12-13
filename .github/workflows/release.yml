@@ -31,7 +31,7 @@ jobs:
           }
 
       - name: Build desktop app
-        run: cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
+        run: cargo build --release -p logihub-desktop
 
       - name: Sign executables (only if the certificate secrets are set)
         if: ${{ env.WINDOWS_CERT_BASE64 != '' }}
@@ -44,7 +44,7 @@ jobs:
           if (!$signtool) { throw "signtool.exe não encontrado" }
           # logihub.exe é copiado para logihub-luzes/bluevoice/dpi/hub.exe em tempo de execução; a cópia
           # byte a byte mantém a assinatura.
-          foreach ($f in "target/release/logihub.exe", "desktop/src-tauri/target/release/logihub-desktop.exe") {
+          foreach ($f in "target/release/logihub.exe", "target/release/logihub-desktop.exe") {
             & $signtool sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 $f
             if ($LASTEXITCODE -ne 0) { throw "Falha ao assinar $f" }
           }
@@ -56,7 +56,7 @@ jobs:
           $name = "logi-hub-${{ github.ref_name }}-windows-x64"
           New-Item -ItemType Directory -Force $name | Out-Null
           Copy-Item target/release/logihub.exe $name
-          Copy-Item desktop/src-tauri/target/release/logihub-desktop.exe $name
+          Copy-Item target/release/logihub-desktop.exe $name
           Copy-Item LICENSE, NOTICE, README.md $name
           # A DLL do Blue VO!CE é da Logitech: não pode ir no pacote.
           $dll = Get-ChildItem $name -Recurse -Filter *.dll

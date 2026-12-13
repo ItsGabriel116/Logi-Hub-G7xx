@@ -1,11 +1,12 @@
 [package]
 name = "logihub-desktop"
-version = "0.1.0"
+version.workspace = true
 description = "Interface desktop do Logi Hub (periféricos Logitech sem G HUB)"
-edition = "2021"
+edition.workspace = true
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+logihub = { path = "../.." }
 tauri = { version = "2", features = ["tray-icon"] }

@@ -91,14 +91,14 @@ pub fn run(rest: &[String]) -> i32 {
             return run(&all);
         }
         other => {
-            eprintln!("logihub: subcomando de mouse desconhecido {other:?} (veja logihub help)");
+            crate::errln!("logihub: subcomando de mouse desconhecido {other:?} (veja logihub help)");
             return 2;
         }
     }
     let mut m = match Mouse::open() {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("logihub: {}", explain(&e));
+            crate::errln!("logihub: {}", explain(&e));
             return 1;
         }
     };
@@ -111,10 +111,10 @@ pub fn run(rest: &[String]) -> i32 {
         "buttons" | "botoes" | "botões" => buttons(&m),
         "button" | "botao" | "botão" => button(&m, &args),
         "restore" => m.restore_backups().and_then(|n| {
-            println!("{n} setor(es) regravado(s)");
+            crate::outln!("{n} setor(es) regravado(s)");
             m.active_profile().and_then(|p| m.set_active_profile(p))
         }),
-        "battery" | "bateria" => m.battery().map(|b| println!("{}", b.text())),
+        "battery" | "bateria" => m.battery().map(|b| crate::outln!("{}", b.text())),
         "info" => info(&m),
         "raw" => raw(&m, &args),
         _ => status(&m, args.iter().any(|a| a == "--json")),
@@ -126,7 +126,7 @@ fn finish(r: Result<()>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("logihub: {}", explain(&e));
+            crate::errln!("logihub: {}", explain(&e));
             1
         }
     }
@@ -170,7 +170,7 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
             Err(_) => (None, None, vec![]),
         };
         let rates_s: Vec<String> = rates.iter().map(|r| r.to_string()).collect();
-        println!(
+        crate::outln!(
             "{{\"name\":{},\"connection\":{},\"wired\":{},\"dpi\":{},\"dpi_min\":{},\"dpi_max\":{},\"dpi_step\":{},\"levels\":[{}],\"active_level\":{},\"default_level\":{},\"shift_level\":{},\"profile\":{},\"leds\":[{}],\"buttons\":[{}],\"actions\":[{}],\"rate\":{},\"rates\":[{}],\"battery\":{},\"battery_text\":{}}}",
             json_str(&m.name),
             json_str(&m.connection_text()),
@@ -194,8 +194,8 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
         );
         return Ok(());
     }
-    println!("{}", m.name);
-    let row = |k: &str, v: String| println!("  {k:<18} {v}");
+    crate::outln!("{}", m.name);
+    let row = |k: &str, v: String| crate::outln!("  {k:<18} {v}");
     row("Conexão", m.connection_text());
     if let Some(d) = dpi {
         row("DPI", d.to_string());
@@ -225,12 +225,12 @@ fn status(m: &Mouse, json: bool) -> Result<()> {
 
 fn dpi(m: &Mouse, args: &[String]) -> Result<()> {
     let Some(v) = args.iter().find(|a| !a.starts_with("--")) else {
-        println!("{}", m.dpi()?);
+        crate::outln!("{}", m.dpi()?);
         return Ok(());
     };
     let wanted: u32 = v.parse().map_err(|_| Error::msg(format!("DPI deve ser um número, recebeu {v:?}")))?;
     let applied = m.set_dpi(wanted)?;
-    println!(
+    crate::outln!(
         "DPI definido em {applied}{}",
         if u32::from(applied) != wanted { format!(" (ajustado de {wanted} à faixa do sensor)") } else { String::new() }
     );
@@ -279,7 +279,7 @@ fn commit(m: &Mouse, p: crate::mouse::Profile, args: &[String]) -> Result<()> {
     let original = slot.data.clone();
     slot.data = p.data;
     if args.iter().any(|a| a == "--dry-run") {
-        println!("simulação, nada foi gravado. Bytes do perfil {number} que mudariam: {}", diff_text(&original, &slot.data));
+        crate::outln!("simulação, nada foi gravado. Bytes do perfil {number} que mudariam: {}", diff_text(&original, &slot.data));
         return Ok(());
     }
     m.save_profiles(&mut all)?;
@@ -287,7 +287,7 @@ fn commit(m: &Mouse, p: crate::mouse::Profile, args: &[String]) -> Result<()> {
     if m.is_onboard_mode().unwrap_or(false) {
         m.set_active_profile(number)?;
     } else {
-        println!("aviso: o mouse está em modo host (outro programa o controla); o perfil gravado vale quando ele voltar ao modo memória");
+        crate::outln!("aviso: o mouse está em modo host (outro programa o controla); o perfil gravado vale quando ele voltar ao modo memória");
     }
     Ok(())
 }
@@ -312,7 +312,7 @@ fn levels(m: &Mouse, args: &[String]) -> Result<()> {
                 .map(|t| t.1)
                 .collect::<Vec<_>>()
                 .join(", ");
-            println!("  nível {}  {:>6}  {}", i + 1, if *l == 0 { "—".into() } else { l.to_string() }, tag);
+            crate::outln!("  nível {}  {:>6}  {}", i + 1, if *l == 0 { "—".into() } else { l.to_string() }, tag);
         }
         return Ok(());
     }
@@ -346,7 +346,7 @@ fn levels(m: &Mouse, args: &[String]) -> Result<()> {
         return Err(Error::msg("os níveis padrão e shift precisam estar ligados"));
     }
     commit(m, p, args)?;
-    println!("níveis de DPI gravados no mouse");
+    crate::outln!("níveis de DPI gravados no mouse");
     Ok(())
 }
 
@@ -365,9 +365,9 @@ fn buttons(m: &Mouse) -> Result<()> {
     let p = active_profile(m)?;
     for i in 0..button_count(m) {
         let (a, s) = (p.button(i, false), p.button(i, true));
-        println!("  {}  {:<22} {:<26} G-Shift: {}", i + 1, button_name(i), a.describe(), s.describe());
+        crate::outln!("  {}  {:<22} {:<26} G-Shift: {}", i + 1, button_name(i), a.describe(), s.describe());
     }
-    println!("\nações: {}, key:<atalho> (ex.: key:ctrl+shift+a)", PRESETS.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
+    crate::outln!("\nações: {}, key:<atalho> (ex.: key:ctrl+shift+a)", PRESETS.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
     Ok(())
 }
 
@@ -410,7 +410,7 @@ fn button(m: &Mouse, args: &[String]) -> Result<()> {
     }
     commit(m, p, args)?;
     for (i, shifted, action) in &edits {
-        println!("botão {} agora faz: {}{}", i + 1, action.describe(), if *shifted { " (G-Shift)" } else { "" });
+        crate::outln!("botão {} agora faz: {}{}", i + 1, action.describe(), if *shifted { " (G-Shift)" } else { "" });
     }
     Ok(())
 }
@@ -436,7 +436,7 @@ fn led(m: &Mouse, args: &[String]) -> Result<()> {
         for (i, zone) in LED_ZONES.iter().enumerate() {
             let l = p.led(i);
             let (r, g, b) = l.color();
-            println!("{zone:<10} {:<10} #{r:02x}{g:02x}{b:02x}  {} ms  {}%", l.effect_name(), l.period(), l.brightness());
+            crate::outln!("{zone:<10} {:<10} #{r:02x}{g:02x}{b:02x}  {} ms  {}%", l.effect_name(), l.period(), l.brightness());
         }
         return Ok(());
     };
@@ -468,35 +468,35 @@ fn led(m: &Mouse, args: &[String]) -> Result<()> {
         p.set_led(*z, new);
     }
     commit(m, p, args)?;
-    println!("LED gravado no mouse ({})", new.effect_name());
+    crate::outln!("LED gravado no mouse ({})", new.effect_name());
     Ok(())
 }
 
 fn rate(m: &Mouse, args: &[String]) -> Result<()> {
     let Some(v) = args.first() else {
-        println!("{} Hz   (aceitas: {:?})", m.report_rate()?, m.report_rates()?);
+        crate::outln!("{} Hz   (aceitas: {:?})", m.report_rate()?, m.report_rates()?);
         return Ok(());
     };
     let hz: u32 = v.trim_end_matches("Hz").trim_end_matches("hz").parse().map_err(|_| Error::msg(format!("taxa inválida {v:?}")))?;
     m.set_report_rate(hz)?;
-    println!("taxa de relatório definida em {hz} Hz");
+    crate::outln!("taxa de relatório definida em {hz} Hz");
     Ok(())
 }
 
 fn info(m: &Mouse) -> Result<()> {
-    println!("{}  (046d:{:04x}, {})", m.name, m.pid, m.connection_text());
+    crate::outln!("{}  (046d:{:04x}, {})", m.name, m.pid, m.connection_text());
     if let Ok(d) = m.description() {
-        println!(
+        crate::outln!(
             "Memória de perfis: formato {} ({}), {} perfis ({} de fábrica), {} botões, setor de {} bytes",
             d.format,
             if d.format == crate::mouse::KNOWN_FORMAT { "conhecido, gravação liberada pelo cabo" } else { "DESCONHECIDO, gravação bloqueada" },
             d.profiles, d.rom_profiles, d.buttons, d.sector_size
         );
     }
-    println!("\nFeatures HID++");
+    crate::outln!("\nFeatures HID++");
     let (features, err) = m.features();
     for f in &features {
-        println!("  #{:<2} 0x{:04x} v{:<2} {}", f.index, f.id, f.version, feature_name(f.id));
+        crate::outln!("  #{:<2} 0x{:04x} v{:<2} {}", f.index, f.id, f.version, feature_name(f.id));
     }
     err.map_or(Ok(()), Err)
 }
@@ -510,7 +510,7 @@ fn raw(m: &Mouse, args: &[String]) -> Result<()> {
     let func = parse(&args[1])? as u8;
     let bytes: Result<Vec<u8>> = args[2..].iter().map(|b| parse(b).map(|v| v as u8)).collect();
     let r = m.call(id, func, &bytes?)?;
-    println!("{}", r.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
+    crate::outln!("{}", r.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
     Ok(())
 }
 
@@ -557,7 +557,7 @@ fn watch_command(args: &[String]) -> i32 {
     match args.first().map(|a| a.to_lowercase()).as_deref() {
         Some("stop") | Some("parar") => finish(cmd_stop()),
         Some("autostart") | Some("inicializacao") | Some("inicialização") => {
-            println!("{}", autostart_text());
+            crate::outln!("{}", autostart_text());
             0
         }
         _ => watch(args.iter().any(|a| a == "--background")),
@@ -567,7 +567,7 @@ fn watch_command(args: &[String]) -> i32 {
 pub fn watch(background: bool) -> i32 {
     if !crate::watch::single_instance(INSTANCE) {
         if !background {
-            eprintln!("logihub: já existe um monitor de mouse rodando");
+            crate::errln!("logihub: já existe um monitor de mouse rodando");
         }
         return 1;
     }
@@ -579,7 +579,7 @@ pub fn watch(background: bool) -> i32 {
     if background {
         crate::watch::hide_console();
     } else {
-        println!("avisando trocas de DPI do G703 (Ctrl+C para sair)");
+        crate::outln!("avisando trocas de DPI do G703 (Ctrl+C para sair)");
     }
 
     let mut notifier = Notifier::new();
@@ -599,7 +599,7 @@ pub fn watch(background: bool) -> i32 {
             match Mouse::open() {
                 Ok(m) => {
                     if !background {
-                        println!("conectado: {} ({})", m.name, m.connection_text());
+                        crate::outln!("conectado: {} ({})", m.name, m.connection_text());
                     }
                     if let Ok(d) = m.dpi() {
                         announcer.from_poll(d, Instant::now()); // só memoriza
@@ -657,15 +657,13 @@ fn short_name(name: &str) -> String {
 
 fn say(n: &mut Notifier, name: &str, dpi: u16, background: bool) {
     if !background {
-        println!("DPI: {dpi}");
+        crate::outln!("DPI: {dpi}");
     }
     n.show(name, &toast::dpi_text(dpi));
 }
 
 // --- início com o Windows ------------------------------------------------------------
 
-#[cfg(windows)]
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const RUN_VALUE: &str = "logihub-mouse-watch";
 
@@ -679,14 +677,7 @@ pub fn install(no_start: bool) -> Result<()> {
     // Roda como logihub-dpi.exe (cópia do logihub.exe), para se distinguir no Gerenciador de Tarefas.
     let exe = crate::roles::launcher(crate::roles::Role::Mouse);
     let line = format!("\"{}\" mouse watch --background", exe.display());
-    let ok = Command::new("reg")
-        .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])
-        .status()
-        .map_err(|e| Error::msg(format!("reg add: {e}")))?
-        .success();
-    if !ok {
-        return Err(Error::msg("não foi possível gravar no registro"));
-    }
+    crate::winsys::autorun::set(RUN_VALUE, &line).map_err(Error::msg)?;
     if !no_start && !crate::watch::is_running(INSTANCE) {
         Command::new(&exe)
             .args(["mouse", "watch", "--background"])
@@ -697,30 +688,22 @@ pub fn install(no_start: bool) -> Result<()> {
             .spawn()
             .map_err(|e| Error::msg(format!("iniciar: {e}")))?;
     }
-    println!("instalado: o aviso de DPI inicia com o Windows (não mova o logihub.exe)");
+    crate::outln!("instalado: o aviso de DPI inicia com o Windows (não mova o logihub.exe)");
     Ok(())
 }
 
 #[cfg(windows)]
 pub fn uninstall() -> Result<()> {
-    let ok = std::process::Command::new("reg")
-        .args(["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])
-        .status()
-        .map_err(|e| Error::msg(format!("reg delete: {e}")))?
-        .success();
-    if !ok {
+    if !crate::winsys::autorun::remove(RUN_VALUE).map_err(Error::msg)? {
         return Err(Error::msg("nada para remover"));
     }
-    println!("removido da inicialização; \"logihub mouse watch stop\" encerra o que estiver rodando");
+    crate::outln!("removido da inicialização; \"logihub mouse watch stop\" encerra o que estiver rodando");
     Ok(())
 }
 
 #[cfg(windows)]
 fn autostart_text() -> String {
-    let out = std::process::Command::new("reg").args(["query", RUN_KEY, "/v", RUN_VALUE]).output();
-    let registered = out
-        .map(|o| o.status.success() && crate::voice::parse_run_entry(&String::from_utf8_lossy(&o.stdout), RUN_VALUE).is_some())
-        .unwrap_or(false);
+    let registered = crate::winsys::autorun::get(RUN_VALUE).is_some();
     format!(
         "inicialização: {}\nem execução: {}",
         if registered { "ligada" } else { "desligada" },
@@ -731,8 +714,8 @@ fn autostart_text() -> String {
 #[cfg(windows)]
 fn cmd_stop() -> Result<()> {
     match crate::voice::stop_instance(INSTANCE, &pid_path(), "mouse watch") {
-        Ok(true) => println!("monitor de mouse encerrado"),
-        Ok(false) => println!("não há monitor de mouse em execução"),
+        Ok(true) => crate::outln!("monitor de mouse encerrado"),
+        Ok(false) => crate::outln!("não há monitor de mouse em execução"),
         Err(e) => return Err(Error::msg(e)),
     }
     Ok(())

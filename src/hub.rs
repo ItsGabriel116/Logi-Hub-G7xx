@@ -75,7 +75,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("uninstall") | Some("desinstalar") => finish(uninstall()),
         Some("stop") | Some("parar") => finish(stop()),
         Some("autostart") | Some("inicializacao") | Some("inicialização") => {
-            println!("{}", autostart_text());
+            crate::outln!("{}", autostart_text());
             0
         }
         _ => start(args),
@@ -86,7 +86,7 @@ fn finish(r: Result<(), String>) -> i32 {
     match r {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("logihub: {e}");
+            crate::errln!("logihub: {e}");
             1
         }
     }
@@ -100,7 +100,7 @@ fn start(args: &[String]) -> i32 {
     let o = parse_options(args);
     if !crate::watch::single_instance(INSTANCE) {
         if !o.background {
-            eprintln!("logihub: já existe um \"background\" rodando");
+            crate::errln!("logihub: já existe um \"background\" rodando");
         }
         return 1;
     }
@@ -112,7 +112,7 @@ fn start(args: &[String]) -> i32 {
     if o.background {
         crate::watch::hide_console();
     } else {
-        println!("Logi Hub em segundo plano (Ctrl+C para sair)");
+        crate::outln!("Logi Hub em segundo plano (Ctrl+C para sair)");
     }
 
     let background = o.background;
@@ -156,18 +156,12 @@ fn start(args: &[String]) -> i32 {
 // --- início com o Windows ------------------------------------------------------------
 
 #[cfg(windows)]
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-#[cfg(windows)]
 const RUN_VALUE: &str = "logihub-hub";
 
 /// O modo background está registrado para iniciar com o Windows?
 #[cfg(windows)]
 pub fn is_installed() -> bool {
-    std::process::Command::new("reg")
-        .args(["query", RUN_KEY, "/v", RUN_VALUE])
-        .output()
-        .map(|o| o.status.success() && crate::voice::parse_run_entry(&String::from_utf8_lossy(&o.stdout), RUN_VALUE).is_some())
-        .unwrap_or(false)
+    crate::winsys::autorun::get(RUN_VALUE).is_some()
 }
 
 #[cfg(not(windows))]
@@ -210,23 +204,17 @@ fn install(args: &[String]) -> Result<(), String> {
         line.push(' ');
         line.push_str(&quote_if_needed(a));
     }
-    let status = Command::new("reg")
-        .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])
-        .status()
-        .map_err(|e| format!("reg add: {e}"))?;
-    if !status.success() {
-        return Err("não foi possível gravar no registro".into());
-    }
+    crate::winsys::autorun::set(RUN_VALUE, &line)?;
     // As três entradas separadas saem: com as duas, as funções se atropelariam.
     for value in ["logihub-watch", "logihub-voice", "logihub-mouse-watch"] {
-        let _ = Command::new("reg").args(["delete", RUN_KEY, "/v", value, "/f"]).output();
+        let _ = crate::winsys::autorun::remove(value);
     }
     if voice.is_none() {
-        println!("aviso: o Blue VO!CE não está incluído, então não inicia com o Windows.");
-        println!("       para incluir (com o monitoramento da voz): logihub background install --voice --monitor G733");
+        crate::outln!("aviso: o Blue VO!CE não está incluído, então não inicia com o Windows.");
+        crate::outln!("       para incluir (com o monitoramento da voz): logihub background install --voice --monitor G733");
     }
     if no_start {
-        println!("instalado: inicia com o Windows no próximo logon (as entradas separadas foram removidas)");
+        crate::outln!("instalado: inicia com o Windows no próximo logon (as entradas separadas foram removidas)");
         return Ok(());
     }
     // Quem já roda (processos separados ou um hub com as opções antigas) sai, senão o novo desistiria.
@@ -246,40 +234,33 @@ fn install(args: &[String]) -> Result<(), String> {
         .creation_flags(0x0000_0008) // DETACHED_PROCESS
         .spawn()
         .map_err(|e| format!("iniciar: {e}"))?;
-    println!("instalado: inicia com o Windows e já está rodando como {}", Role::Hub.exe_name());
+    crate::outln!("instalado: inicia com o Windows e já está rodando como {}", Role::Hub.exe_name());
     Ok(())
 }
 
 #[cfg(windows)]
 fn uninstall() -> Result<(), String> {
-    let status = std::process::Command::new("reg")
-        .args(["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])
-        .status()
-        .map_err(|e| format!("reg delete: {e}"))?;
-    if !status.success() {
-        return Err("nada para remover (ou o registro recusou)".into());
+    if !crate::winsys::autorun::remove(RUN_VALUE)? {
+        return Err("nada para remover".into());
     }
-    println!("removido da inicialização; \"logihub background stop\" encerra o que estiver rodando");
-    println!("para voltar a um processo por função: logihub install, logihub mouse install e logihub voice install");
+    crate::outln!("removido da inicialização; \"logihub background stop\" encerra o que estiver rodando");
+    crate::outln!("para voltar a um processo por função: logihub install, logihub mouse install e logihub voice install");
     Ok(())
 }
 
 #[cfg(windows)]
 fn stop() -> Result<(), String> {
     if crate::voice::stop_instance(INSTANCE, &pid_path(), "background")? {
-        println!("background encerrado");
+        crate::outln!("background encerrado");
     } else {
-        println!("não há \"background\" em execução");
+        crate::outln!("não há \"background\" em execução");
     }
     Ok(())
 }
 
 #[cfg(windows)]
 fn autostart_text() -> String {
-    let out = std::process::Command::new("reg").args(["query", RUN_KEY, "/v", RUN_VALUE]).output();
-    let registered = out
-        .map(|o| o.status.success() && crate::voice::parse_run_entry(&String::from_utf8_lossy(&o.stdout), RUN_VALUE).is_some())
-        .unwrap_or(false);
+    let registered = crate::winsys::autorun::get(RUN_VALUE).is_some();
     format!(
         "inicialização: {}\nem execução: {}",
         if registered { "ligada" } else { "desligada" },

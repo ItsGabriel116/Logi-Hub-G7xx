@@ -281,7 +281,7 @@ pub fn run(args: &[String]) -> i32 {
     let flags = match parse_flags(rest) {
         Ok(f) => f,
         Err(e) => {
-            eprintln!("logihub voice: {e}");
+            crate::errln!("logihub voice: {e}");
             return 2;
         }
     };
@@ -301,7 +301,7 @@ pub fn run(args: &[String]) -> i32 {
         "autostart" | "inicializacao" | "inicialização" => cmd_autostart(),
         "stop" | "parar" => cmd_stop(),
         "help" | "ajuda" | "-h" | "--help" => {
-            print!("USO\n{USAGE}");
+            crate::out!("USO\n{USAGE}");
             Ok(())
         }
         other => Err(format!("subcomando desconhecido {other:?}\n\nUSO\n{USAGE}")),
@@ -309,7 +309,7 @@ pub fn run(args: &[String]) -> i32 {
     match result {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("logihub voice: {e}");
+            crate::errln!("logihub voice: {e}");
             1
         }
     }
@@ -319,14 +319,14 @@ fn cmd_show(f: &Flags) -> Result<(), String> {
     let path = params_path(f);
     let p = load(&path);
     let label = preset_label(&p);
-    println!("Blue VO!CE: {}   preset: {}", if p.enabled() { "ligado" } else { "desligado" }, label);
+    crate::outln!("Blue VO!CE: {}   preset: {}", if p.enabled() { "ligado" } else { "desligado" }, label);
     for line in describe(&p) {
-        println!("  {line}");
+        crate::outln!("  {line}");
     }
-    println!("\nparâmetros: {}", path.display());
+    crate::outln!("\nparâmetros: {}", path.display());
     match find_dll(f.dll.as_deref()) {
-        Ok(d) => println!("DLL: {}", d.display()),
-        Err(e) => println!("DLL: {e}"),
+        Ok(d) => crate::outln!("DLL: {}", d.display()),
+        Err(e) => crate::outln!("DLL: {e}"),
     }
     Ok(())
 }
@@ -336,14 +336,14 @@ fn cmd_enable(f: &Flags, on: bool) -> Result<(), String> {
     let mut p = load(&path);
     p.set_enabled(on);
     save(&path, &p)?;
-    println!("Blue VO!CE {}", if on { "ligado" } else { "desligado" });
+    crate::outln!("Blue VO!CE {}", if on { "ligado" } else { "desligado" });
     Ok(())
 }
 
 fn cmd_presets() -> Result<(), String> {
     for p in PRESETS {
-        println!("  {:<22} {}", p.id, p.name);
-        println!("  {:<22} {}", "", p.about);
+        crate::outln!("  {:<22} {}", p.id, p.name);
+        crate::outln!("  {:<22} {}", "", p.about);
     }
     Ok(())
 }
@@ -356,7 +356,7 @@ fn cmd_preset(f: &Flags) -> Result<(), String> {
     let path = params_path(f);
     let keep = load(&path).enabled();
     save(&path, &preset.params(keep))?;
-    println!("preset aplicado: {}", preset.name);
+    crate::outln!("preset aplicado: {}", preset.name);
     Ok(())
 }
 
@@ -374,7 +374,7 @@ fn cmd_params(f: &Flags) -> Result<(), String> {
         } else {
             format!("{} {}", fmt(cur), def.unit)
         };
-        println!("  {:<24} {:<14} {}", def.name, value.trim_end(), range.trim_end());
+        crate::outln!("  {:<24} {:<14} {}", def.name, value.trim_end(), range.trim_end());
     }
     Ok(())
 }
@@ -389,7 +389,7 @@ fn cmd_set(f: &Flags) -> Result<(), String> {
     let mut p = load(&path);
     p.set_ui(name, value)?;
     save(&path, &p)?;
-    println!("{name} = {}", text);
+    crate::outln!("{name} = {}", text);
     Ok(())
 }
 
@@ -397,7 +397,7 @@ fn cmd_reset(f: &Flags) -> Result<(), String> {
     let path = params_path(f);
     let keep = load(&path).enabled();
     save(&path, &PRESETS[0].params(keep))?;
-    println!("voltou ao neutro");
+    crate::outln!("voltou ao neutro");
     Ok(())
 }
 
@@ -419,17 +419,6 @@ pub(crate) fn parse_pid_file(text: &str) -> Option<(u32, Option<String>)> {
     let pid = lines.next()?.trim().parse().ok()?;
     let monitor = lines.next().map(str::trim).filter(|m| !m.is_empty() && *m != "-").map(String::from);
     Some((pid, monitor))
-}
-
-/// A linha de comando gravada no `Run` (a parte depois de `REG_SZ`), a partir da saída de
-/// `reg query <chave> /v <valor>`.
-pub(crate) fn parse_run_entry(reg_output: &str, value_name: &str) -> Option<String> {
-    reg_output.lines().find_map(|line| {
-        let line = line.trim();
-        let rest = line.strip_prefix(value_name)?.trim_start();
-        let data = rest.strip_prefix("REG_SZ")?.trim();
-        (!data.is_empty()).then(|| data.to_string())
-    })
 }
 
 /// O que veio depois de `--monitor` na linha de comando (com ou sem aspas).
@@ -460,27 +449,20 @@ fn describe_autostart(entry: Option<&str>, running: bool) -> String {
     )
 }
 
-/// `tasklist /FO CSV /NH` de um PID: só confirma que é mesmo um logihub (o `logihub.exe` ou uma das
-/// cópias por função, veja `roles`) antes de encerrá-lo.
-fn tasklist_is_logihub(output: &str) -> bool {
-    let first = output.trim_start().strip_prefix('"').and_then(|rest| rest.split('"').next());
-    first.is_some_and(crate::roles::is_logihub_name)
-}
-
 // --- áudio / Windows --------------------------------------------------------------------
 
 #[cfg(windows)]
 fn cmd_devices() -> Result<(), String> {
     let (ins, outs) = crate::bluevoice::audio::devices()?;
-    println!("Microfones:");
+    crate::outln!("Microfones:");
     for n in &ins {
-        println!("  {n}");
+        crate::outln!("  {n}");
     }
-    println!("\nSaídas:");
+    crate::outln!("\nSaídas:");
     for n in &outs {
-        println!("  {n}");
+        crate::outln!("  {n}");
     }
-    println!("\nUse --input / --output com um trecho do nome (padrões: {DEFAULT_INPUT:?} e {DEFAULT_OUTPUT:?}).");
+    crate::outln!("\nUse --input / --output com um trecho do nome (padrões: {DEFAULT_INPUT:?} e {DEFAULT_OUTPUT:?}).");
     Ok(())
 }
 
@@ -500,7 +482,7 @@ fn cmd_run(f: &Flags) -> Result<(), String> {
     if f.background {
         crate::watch::hide_console();
     } else {
-        println!("Blue VO!CE: {} → {}  (Ctrl+C para sair)", opts.input, opts.output);
+        crate::outln!("Blue VO!CE: {} → {}  (Ctrl+C para sair)", opts.input, opts.output);
     }
     // Para `voice stop` e para a interface saberem quem está rodando.
     let pid_file = pid_path();
@@ -536,8 +518,6 @@ pub fn resolve_install_args(args: &[String]) -> Result<Vec<String>, String> {
 }
 
 #[cfg(windows)]
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-#[cfg(windows)]
 const RUN_VALUE: &str = "logihub-voice";
 
 #[cfg(windows)]
@@ -572,15 +552,9 @@ fn cmd_install(f: &Flags) -> Result<(), String> {
     for (flag, v) in &extra {
         line.push_str(&format!(" {flag} \"{v}\""));
     }
-    let status = Command::new("reg")
-        .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])
-        .status()
-        .map_err(|e| format!("reg add: {e}"))?;
-    if !status.success() {
-        return Err("não foi possível gravar no registro".into());
-    }
+    crate::winsys::autorun::set(RUN_VALUE, &line)?;
     if f.no_start {
-        println!("instalado: inicia com o Windows no próximo logon");
+        crate::outln!("instalado: inicia com o Windows no próximo logon");
         return Ok(());
     }
     // Quem já estava rodando (com as opções antigas) sai; senão o novo processo desistiria.
@@ -596,21 +570,17 @@ fn cmd_install(f: &Flags) -> Result<(), String> {
         .creation_flags(DETACHED_PROCESS)
         .spawn()
         .map_err(|e| format!("iniciar: {e}"))?;
-    println!("instalado: inicia com o Windows e já está rodando");
-    println!("processo: {} (não mova o logihub.exe; se mover, rode \"voice install\" de novo)", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    crate::outln!("instalado: inicia com o Windows e já está rodando");
+    crate::outln!("processo: {} (não mova o logihub.exe; se mover, rode \"voice install\" de novo)", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     Ok(())
 }
 
 #[cfg(windows)]
 fn cmd_uninstall() -> Result<(), String> {
-    let status = std::process::Command::new("reg")
-        .args(["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])
-        .status()
-        .map_err(|e| format!("reg delete: {e}"))?;
-    if !status.success() {
-        return Err("nada para remover (ou o registro recusou)".into());
+    if !crate::winsys::autorun::remove(RUN_VALUE)? {
+        return Err("nada para remover".into());
     }
-    println!("removido da inicialização; \"logihub voice stop\" encerra o que estiver rodando");
+    crate::outln!("removido da inicialização; \"logihub voice stop\" encerra o que estiver rodando");
     Ok(())
 }
 
@@ -623,7 +593,6 @@ fn stop_running() -> Result<bool, String> {
 /// Encerra o logihub.exe que segura o mutex `instance` (o PID vem de `pid_file`). `false` se não havia.
 #[cfg(windows)]
 pub(crate) fn stop_instance(instance: &str, pid_file: &std::path::Path, label: &str) -> Result<bool, String> {
-    use std::process::Command;
     use std::time::{Duration, Instant};
 
     if !crate::watch::is_running(instance) {
@@ -633,17 +602,12 @@ pub(crate) fn stop_instance(instance: &str, pid_file: &std::path::Path, label: &
         .ok()
         .and_then(|t| parse_pid_file(&t))
         .ok_or_else(|| format!("não achei o PID do \"{label}\"; encerre o logihub.exe no Gerenciador de Tarefas"))?;
-    let listed = Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
-        .output()
-        .map_err(|e| format!("tasklist: {e}"))?;
-    if !tasklist_is_logihub(&String::from_utf8_lossy(&listed.stdout)) {
+    // Só encerra se o PID ainda for mesmo um logihub (o número pode ter sido reaproveitado por outro programa).
+    let image = crate::winsys::process::image_name(pid);
+    if !image.as_deref().is_some_and(crate::winsys::process::is_logihub_image) {
         return Err(format!("o PID {pid} não é um logihub.exe; encerre o processo no Gerenciador de Tarefas"));
     }
-    let killed = Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).output().map_err(|e| format!("taskkill: {e}"))?;
-    if !killed.status.success() {
-        return Err(format!("não foi possível encerrar o PID {pid}"));
-    }
+    crate::winsys::process::terminate(pid).map_err(|e| format!("não foi possível encerrar o PID {pid}: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while crate::watch::is_running(instance) {
         if Instant::now() > deadline {
@@ -658,21 +622,17 @@ pub(crate) fn stop_instance(instance: &str, pid_file: &std::path::Path, label: &
 #[cfg(windows)]
 fn cmd_stop() -> Result<(), String> {
     if stop_running()? {
-        println!("áudio encerrado");
+        crate::outln!("áudio encerrado");
     } else {
-        println!("não há \"voice run\" em execução");
+        crate::outln!("não há \"voice run\" em execução");
     }
     Ok(())
 }
 
 #[cfg(windows)]
 fn cmd_autostart() -> Result<(), String> {
-    let out = std::process::Command::new("reg")
-        .args(["query", RUN_KEY, "/v", RUN_VALUE])
-        .output()
-        .map_err(|e| format!("reg query: {e}"))?;
-    let entry = if out.status.success() { parse_run_entry(&String::from_utf8_lossy(&out.stdout), RUN_VALUE) } else { None };
-    println!("{}", describe_autostart(entry.as_deref(), crate::watch::is_running("logihub-voice")));
+    let entry = crate::winsys::autorun::get(RUN_VALUE);
+    crate::outln!("{}", describe_autostart(entry.as_deref(), crate::watch::is_running("logihub-voice")));
     Ok(())
 }
 
@@ -805,15 +765,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_run_entry_from_reg_query_output() {
-        let out = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    \
-                   logihub-voice    REG_SZ    \"C:\\logi hub\\logihub.exe\" voice run --background --monitor \"G733\" --dll \"C:\\x.dll\"\r\n\r\n";
-        let line = parse_run_entry(out, "logihub-voice").unwrap();
-        assert!(line.starts_with("\"C:\\logi hub\\logihub.exe\" voice run"), "{line}");
-        assert_eq!(monitor_of(&line).as_deref(), Some("G733"));
-        // outro valor com prefixo parecido não conta
-        assert_eq!(parse_run_entry("    logihub-watch    REG_SZ    x --background", "logihub-voice"), None);
-        assert_eq!(parse_run_entry("", "logihub-voice"), None);
+    fn reads_the_monitor_from_the_run_entry_line() {
+        let line = r#""C:\logi hub\logihub.exe" voice run --background --monitor "G733" --dll "C:\x.dll""#;
+        assert_eq!(monitor_of(line).as_deref(), Some("G733"));
+        assert_eq!(monitor_of(r#""C:\x\logihub.exe" voice run --background"#), None);
+        assert_eq!(monitor_of("x --monitor G733 --dll y").as_deref(), Some("G733"));
     }
 
     #[test]
@@ -833,17 +789,6 @@ mod tests {
         assert_eq!(off, "inicialização: desligada\nmonitoramento: desligado\nem execução: sim");
     }
 
-    #[test]
-    fn tasklist_output_identifies_logihub() {
-        assert!(tasklist_is_logihub("\"logihub.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\"\r\n"));
-        assert!(tasklist_is_logihub("\"LOGIHUB.EXE\",\"1\",\"Console\",\"1\",\"1 K\""));
-        assert!(tasklist_is_logihub("\"logihub-luzes.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
-        assert!(tasklist_is_logihub("\"logihub-bluevoice.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
-        assert!(tasklist_is_logihub("\"logihub-dpi.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
-        assert!(!tasklist_is_logihub("\"logihub-desktop.exe\",\"1\",\"Console\",\"1\",\"1 K\""));
-        assert!(!tasklist_is_logihub("INFO: No tasks are running which match the specified criteria."));
-        assert!(!tasklist_is_logihub("\"chrome.exe\",\"1234\",\"Console\",\"1\",\"12.000 K\""));
-    }
 
     #[test]
     fn finds_the_dll_inside_nested_g_hub_folders() {

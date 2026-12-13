@@ -10,6 +10,7 @@ use crate::roles::{self, Role};
 use std::path::{Path, PathBuf};
 
 /// Valores do `Run` que o programa grava, com a função de cada um.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const ENTRIES: [(&str, Role); 4] = [
     ("logihub-watch", Role::Lights),
     ("logihub-voice", Role::Voice),
@@ -18,6 +19,7 @@ pub(crate) const ENTRIES: [(&str, Role); 4] = [
 ];
 
 /// Separa uma linha do `Run` em (executável, resto): `"C:\x\logihub.exe" watch --background`.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn split_run_entry(line: &str) -> Option<(String, String)> {
     let line = line.trim();
     let (exe, rest) = match line.strip_prefix('"') {
@@ -32,6 +34,7 @@ pub(crate) fn split_run_entry(line: &str) -> Option<(String, String)> {
 
 /// A linha corrigida de uma entrada, ou `None` se ela já está certa. `fallback_base` é o
 /// `logihub.exe` a usar quando o arquivo da entrada não existe mais.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn repaired_line(line: &str, role: Role, fallback_base: &Path) -> Option<String> {
     let (exe, rest) = split_run_entry(line)?;
     let exe_path = PathBuf::from(&exe);
@@ -60,29 +63,18 @@ pub(crate) fn repaired_line(line: &str, role: Role, fallback_base: &Path) -> Opt
 /// Conserta as entradas de inicialização; devolve uma descrição de cada uma que mudou.
 #[cfg(windows)]
 pub fn repair() -> Vec<String> {
-    use std::process::Command;
-    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    use crate::winsys::autorun;
 
     let fallback = roles::base_exe();
     let mut changed = Vec::new();
     for (value, role) in ENTRIES {
-        let Ok(out) = Command::new("reg").args(["query", RUN_KEY, "/v", value]).output() else {
-            continue;
-        };
-        if !out.status.success() {
+        let Some(line) = autorun::get(value) else {
             continue; // essa função não está registrada
-        }
-        let Some(line) = crate::voice::parse_run_entry(&String::from_utf8_lossy(&out.stdout), value) else {
-            continue;
         };
         let Some(new_line) = repaired_line(&line, role, &fallback) else {
             continue;
         };
-        let written = Command::new("reg")
-            .args(["add", RUN_KEY, "/v", value, "/t", "REG_SZ", "/d", &new_line, "/f"])
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if written {
+        if autorun::set(value, &new_line).is_ok() {
             changed.push(format!("{value} -> {new_line}"));
         }
     }
