@@ -1,9 +1,11 @@
 name: Build Logi Hub Windows
 
+# Na main quem compila é o workflow "Release Logi Hub" (build + release num passo só); este roda nos
+# pull requests (para validar antes do merge), nas branches de feature e sob demanda.
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, feature/bluevoice-windows-audio, feature/tauri-gui]
+    branches: [feature/bluevoice-windows-audio, feature/tauri-gui]
   pull_request:
     branches: [main, master]
 

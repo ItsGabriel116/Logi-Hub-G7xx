@@ -1,0 +1,17 @@
+# Como o GitHub agrupa as notas de release geradas automaticamente (usa o título e os rótulos dos PRs).
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - github-actions
+      - dependabot
+  categories:
+    - title: "Novidades"
+      labels: [enhancement, feature]
+    - title: "Correções"
+      labels: [bug, fix]
+    - title: "Documentação"
+      labels: [documentation]
+    - title: "Outras mudanças"
+      labels: ["*"]

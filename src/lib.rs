@@ -19,6 +19,7 @@ pub mod output;
 pub mod roles;
 pub mod startup;
 pub mod toast;
+pub mod update;
 pub mod voice;
 pub mod watch;
 pub mod winsys;

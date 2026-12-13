@@ -1,3 +1,4 @@
 target/
 desktop/src-tauri/gen/
 *.pdb
+__pycache__/

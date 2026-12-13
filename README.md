@@ -79,11 +79,38 @@ desktop/src-tauri/      app Tauri (usa a biblioteca); desktop/ui/ é a interface
 ## Versões e releases
 
 Cada pull request mergeado na `main` publica uma versão nova na aba **Releases** (workflow *Release Logi Hub*,
-também disponível em Actions > Run workflow). A numeração é `X.Y.Z` e sobe assim: o último número vai de 0 a 9;
+também disponível em Actions > Run workflow). As notas saem dos títulos dos PRs, agrupados pelos rótulos
+(`enhancement`, `bug`, `documentation`; `ignore-for-release` tira o PR das notas), então vale escrever bons títulos
+(há um modelo de PR em `.github/pull_request_template.md`). A numeração é `X.Y.Z` e sobe assim: o último número vai de 0 a 9;
 ao passar de 9 ele volta a 0 e sobe o anterior (`1.3.9` → `1.4.0`, nunca `1.3.10`; `1.9.9` → `2.0.0`).
 A primeira versão é a `1.0.0`. O workflow grava a versão em `Cargo.toml` e `Cargo.lock`, compila, cria a tag `vX.Y.Z`
 e anexa o `.zip` (com `logihub.exe` e `logihub-desktop.exe`) e o `.sha256`. Mudanças só em documentação não geram versão.
 A conta da versão está em `.github/scripts/version.py` (testes: `python -m unittest discover -s .github/scripts`).
+
+## Atualizar o programa
+
+O app desktop confere o último release do GitHub ao abrir (e a cada 6 horas) e mostra um aviso quando há versão
+nova. Só depois da sua confirmação ele baixa o `.zip`, confere o SHA-256 publicado no release, troca
+`logihub.exe` e `logihub-desktop.exe` (os antigos ficam como `.old` até a próxima abertura) e reinicia. As funções em
+segundo plano (luzes, Blue VO!CE, aviso de DPI) são paradas na atualização e precisam ser ligadas de novo. Também há
+**Configurações > Atualizações > Verificar agora**. Pela CLI: `logihub update` (só verifica) e `logihub update install`.
+Se o Logi Hub estiver numa pasta que exige administrador (como Arquivos de Programas), a troca falha e nada é alterado:
+use uma pasta sua. Sem acesso à internet, o app segue funcionando normalmente. Se a API do GitHub limitar as consultas
+(60 por hora por IP sem login), a verificação avisa e tenta de novo depois.
+
+## Assinatura de código e o aviso do SmartScreen
+
+Os executáveis dos releases **não são assinados**, então o Windows SmartScreen pode mostrar "O Windows protegeu seu
+computador" na primeira execução (Mais informações > Executar assim mesmo). Isso é esperado: não indica problema com o
+arquivo, e dá para conferir a integridade comparando o SHA-256 do `.zip` com o arquivo `.sha256` do release
+(`Get-FileHash arquivo.zip`). O app ao se atualizar baixa por código, então o Windows não marca o arquivo como baixado
+da internet.
+
+Quem quiser assinar os próprios builds: gere um certificado de assinatura de código, exporte como `.pfx`, converta para
+base64 (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) e cadastre em Settings > Secrets and variables >
+Actions os segredos `WINDOWS_CERT_BASE64` e `WINDOWS_CERT_PASSWORD`. O workflow *Release Logi Hub* passa a assinar
+`logihub.exe` e `logihub-desktop.exe` sozinho. Certificados de código comuns ainda dependem de reputação para sumir o aviso
+do SmartScreen; os EV removem na hora.
 
 ## Uso
 

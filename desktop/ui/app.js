@@ -453,9 +453,75 @@ async function loadTray() {
   try { $("#tray-enabled").checked = await invoke("get_tray_setting"); } catch (e) { console.warn(e); }
 }
 
+/* ---------- atualização pelo release do GitHub ---------- */
+let updateInfo = null;
+
+// "* Título by @autor in https://..." → "• Título" (as notas vêm do texto gerado pelo GitHub)
+function cleanNotes(raw) {
+  const lines = String(raw || "").split("\n");
+  const end = lines.findIndex(l => /^##\s+New Contributors/i.test(l) || /^\*\*Full Changelog/i.test(l));
+  return (end < 0 ? lines : lines.slice(0, end))
+    .filter(l => /^\*\s+/.test(l))
+    .map(l => "• " + l.replace(/^\*\s+/, "").replace(/\s+by\s+@\S+\s+in\s+\S+\s*$/, ""))
+    .join("\n");
+}
+
+function openUpdateModal() {
+  if (!updateInfo) return;
+  $("#update-modal-text").textContent = "A versão " + updateInfo.latest + " está disponível. Você usa a " + updateInfo.current + ".";
+  $("#update-notes").textContent = cleanNotes(updateInfo.notes);
+  $("#update-error").hidden = true;
+  $("#update-confirm").disabled = false;
+  $("#update-cancel").disabled = false;
+  $("#update-confirm").textContent = "Atualizar agora";
+  $("#update-modal").hidden = false;
+}
+
+async function checkUpdate(manual) {
+  const status = $("#update-status");
+  if (manual) { status.textContent = "Verificando…"; $("#update-check").disabled = true; }
+  try {
+    const info = await invoke("check_update");
+    updateInfo = info.available ? info : null;
+    $("#update-banner").hidden = !updateInfo;
+    if (updateInfo) $("#update-banner-text").textContent = "Nova versão " + info.latest + " disponível (você usa a " + info.current + ").";
+    status.textContent = info.available ? "Versão " + info.latest + " disponível." : "Você usa a versão mais recente (" + info.current + ").";
+    if (manual && info.available) openUpdateModal();
+  } catch (e) {
+    if (manual) status.textContent = String(e); else console.warn(e);
+  } finally {
+    $("#update-check").disabled = false;
+  }
+}
+
+$("#update-check").onclick = () => checkUpdate(true);
+$("#update-banner-open").onclick = openUpdateModal;
+$("#update-cancel").onclick = () => { $("#update-modal").hidden = true; };
+$("#update-modal").addEventListener("click", e => { if (e.target.id === "update-modal" && !$("#update-cancel").disabled) $("#update-modal").hidden = true; });
+$("#update-confirm").onclick = async () => {
+  $("#update-confirm").disabled = true;
+  $("#update-cancel").disabled = true;
+  $("#update-confirm").textContent = "Atualizando…";
+  $("#update-error").hidden = true;
+  // Para o que o app mantém em segundo plano antes de trocar os arquivos.
+  for (const stop of ["stop_audio", "stop_watch", "stop_mouse_watch"]) { try { await invoke(stop); } catch (_) { /* não estava rodando */ } }
+  try {
+    await invoke("install_update"); // se der certo, o app se fecha e a versão nova abre
+  } catch (e) {
+    $("#update-error").textContent = String(e);
+    $("#update-error").hidden = false;
+    $("#update-confirm").disabled = false;
+    $("#update-cancel").disabled = false;
+    $("#update-confirm").textContent = "Tentar de novo";
+  }
+};
+
 /* ---------- início ---------- */
 buildEffects();
 go("home");
+invoke("app_version").then(v => { $("#app-version").textContent = v; }).catch(() => { $("#app-version").textContent = "?"; });
+setTimeout(() => checkUpdate(false), 4000);
+setInterval(() => checkUpdate(false), 6 * 60 * 60 * 1000);
 refresh();
 // Se o programa mudou de pasta (ou veio de uma versão antiga), refaz as entradas de inicialização antes de ler o estado.
 cli(["repair"]).then(out => { if (out.trim()) toast("Inicialização com o Windows atualizada"); }).catch(() => {}).finally(loadAutostart);

@@ -49,6 +49,42 @@ português (luzes, bateria...).
     )
 }
 
+/// `logihub update` consulta o último release; `logihub update install` baixa, confere o SHA-256 e instala.
+fn cmd_update(action: Option<&str>) -> i32 {
+    let release = match crate::update::fetch_latest() {
+        Ok(release) => release,
+        Err(e) => {
+            crate::errln!("logihub: {e}");
+            return 1;
+        }
+    };
+    let current = crate::update::current_version();
+    if !crate::update::is_newer(&release.version, current) {
+        crate::outln!("Você está na versão mais recente ({current}).");
+        return 0;
+    }
+    crate::outln!("Nova versão disponível: {} (atual: {current})", release.version);
+    if !release.notes.is_empty() {
+        crate::outln!("\n{}\n", release.notes);
+    }
+    match action.map(str::to_lowercase).as_deref() {
+        Some("install" | "instalar") => match crate::update::install(&release) {
+            Ok(done) => {
+                crate::outln!("Atualizado para {}. Abra o programa de novo para usar a nova versão.", done.version);
+                0
+            }
+            Err(e) => {
+                crate::errln!("logihub: {e}");
+                1
+            }
+        },
+        _ => {
+            crate::outln!("Para instalar: logihub update install");
+            0
+        }
+    }
+}
+
 /// Resultado de [`run_captured`]: código de saída e o texto que o comando escreveria no terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
@@ -79,14 +115,24 @@ fn keeps_running(args: &[String]) -> bool {
     }
 }
 
+/// Os comandos do app rodam um de cada vez (o dongle LIGHTSPEED não gosta de conversas simultâneas).
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Quanto um comando espera a vez antes de desistir com "ocupado". Sem isso, um comando lento (dongle
+/// demorando a responder) faria as consultas da tela se acumularem numa fila cada vez maior.
+const BUSY_LIMIT: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Como [`run`], mas no próprio processo e devolvendo o texto em vez de escrevê-lo no terminal.
 /// É o que o app desktop usa: não abre um `logihub.exe` a cada comando.
 ///
-/// Os comandos rodam um de cada vez (o dongle LIGHTSPEED não gosta de conversas simultâneas) e um pânico
-/// vira código 101 com a mensagem em `stderr`, sem derrubar o programa que chamou.
+/// Os comandos rodam um de cada vez; quem espera mais de 8 s pela vez recebe o código 3 ("ocupado") em vez
+/// de ficar na fila. Um pânico vira código 101 com a mensagem em `stderr`, sem derrubar o programa.
 pub fn run_captured(args: Vec<String>) -> Outcome {
-    use std::sync::Mutex;
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    run_captured_within(args, BUSY_LIMIT)
+}
+
+fn run_captured_within(args: Vec<String>, wait: std::time::Duration) -> Outcome {
+    use std::sync::TryLockError;
 
     if keeps_running(&args) {
         return Outcome {
@@ -95,7 +141,23 @@ pub fn run_captured(args: Vec<String>) -> Outcome {
             stderr: "esse comando fica em execução e não pode rodar dentro do aplicativo; use o botão correspondente ou o logihub.exe".into(),
         };
     }
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let started = std::time::Instant::now();
+    let _turn = loop {
+        match ONE_AT_A_TIME.try_lock() {
+            Ok(guard) => break guard,
+            Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                if started.elapsed() >= wait {
+                    return Outcome {
+                        code: 3,
+                        stdout: String::new(),
+                        stderr: "o dispositivo está ocupado com outro comando; tente de novo em instantes".into(),
+                    };
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    };
     let (result, text) = crate::output::capture(|| run(args));
     match result {
         Ok(code) => Outcome { code, stdout: text.stdout, stderr: text.stderr },
@@ -132,6 +194,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "watch" | "vigiar" => return crate::watch::run(rest),
         "mouse" | "g703" => return crate::mouse_cli::run(rest),
         "background" | "segundo-plano" => return crate::hub::run(rest),
+        "update" | "atualizar" => return cmd_update(rest.first().map(String::as_str)),
         "repair" | "reparar" => {
             let changed = crate::startup::repair();
             for line in &changed {
@@ -610,7 +673,7 @@ fn sw_control_test_onebyte(h: &Headset, _: &Args) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{keeps_running, run_captured};
+    use super::{keeps_running, run_captured, run_captured_within, ONE_AT_A_TIME};
 
     fn argv(list: &[&str]) -> Vec<String> {
         list.iter().map(|a| a.to_string()).collect()
@@ -638,6 +701,16 @@ mod tests {
         assert_eq!(done.code, 0);
         assert!(done.stdout.starts_with("logihub "), "{:?}", done.stdout);
         assert!(done.stderr.is_empty());
+    }
+
+    #[test]
+    fn run_captured_gives_up_with_busy_instead_of_queueing_forever() {
+        let turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let busy = run_captured_within(argv(&["version"]), std::time::Duration::from_millis(80));
+        drop(turn);
+        assert_eq!(busy.code, 3);
+        assert!(busy.stderr.contains("ocupado"));
+        assert_eq!(run_captured_within(argv(&["version"]), std::time::Duration::from_secs(5)).code, 0);
     }
 
     #[test]
