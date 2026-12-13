@@ -9,4 +9,5 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 logihub = { path = "../.." }
+serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }

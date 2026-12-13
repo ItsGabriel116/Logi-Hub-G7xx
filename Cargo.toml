@@ -27,11 +27,22 @@ path = "src/main.rs"
 [build-dependencies]
 embed-resource = "2"
 
+# Atualização pelo app (src/update.rs): HTTPS com o TLS do sistema (schannel no Windows, sem compilar C),
+# ZIP em Rust puro e SHA-256 para conferir o download.
+[dependencies]
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+serde_json = "1"
+
 # Windows: backend HID nativo em Rust (sem compilador C), registro e processos sem chamar reg/tasklist.
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "2", default-features = false, features = ["windows-native"] }
 cpal = "0.15"
 winreg = "0.52"
+# Avisos do Windows (toast) pela API nativa, sem PowerShell. Mesma versão que o cpal já usa.
+windows = { version = "0.54", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

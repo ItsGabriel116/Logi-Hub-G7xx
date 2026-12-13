@@ -349,10 +349,63 @@ fn mouse_watch_status(state: State<'_, MouseWatchProcess>) -> Result<bool, Strin
     Ok(mouse_watch_running())
 }
 
+/* ---------- atualização pelo release do GitHub ---------- */
+
+/// Versão do programa em execução (a mesma do release que o gerou).
+#[tauri::command]
+fn app_version() -> String {
+    logihub::update::current_version().to_string()
+}
+
+/// Consulta o último release do repositório. Não baixa nem altera nada.
+#[tauri::command]
+async fn check_update() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        logihub::update::check().map(|c| {
+            serde_json::json!({ "current": c.current, "latest": c.latest, "available": c.available, "notes": c.notes, "pageUrl": c.page_url })
+        })
+    })
+    .await
+    .map_err(|e| format!("A verificação falhou: {e}"))?
+}
+
+/// Baixa o release, confere o SHA-256, troca os executáveis, abre o novo programa e fecha este.
+/// Só é chamado depois da confirmação do usuário na interface.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let done = tauri::async_runtime::spawn_blocking(|| {
+        let release = logihub::update::fetch_latest()?;
+        logihub::update::install(&release)
+    })
+    .await
+    .map_err(|e| format!("A atualização falhou: {e}"))??;
+    Command::new(&done.relaunch)
+        .arg("--updated")
+        .spawn()
+        .map_err(|e| format!("Atualizado para {}, mas não foi possível reabrir o programa: {e}. Abra-o manualmente.", done.version))?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Ao abrir: apaga os `.old` de uma atualização anterior e, se acabou de atualizar, conserta as entradas
+/// de inicialização (as cópias por função são refeitas a partir do logihub.exe novo).
+fn after_start() {
+    let updated = std::env::args().any(|a| a == "--updated");
+    std::thread::spawn(move || {
+        // O programa antigo ainda pode estar fechando: dá um tempo antes de apagar o que ele deixou.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        logihub::update::cleanup_old();
+        if updated {
+            let _ = run_in_process(&["repair"]);
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default().manage(AudioProcess::default()).manage(WatchProcess::default()).manage(MouseWatchProcess::default())
         .manage(TraySetting(AtomicBool::new(load_tray_setting())))
         .setup(|app| {
+            after_start();
             let open = MenuItem::with_id(app, "show", "Abrir Logi Hub", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -384,6 +437,6 @@ fn main() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![run_cli, start_audio, stop_audio, audio_status, start_watch, stop_watch, watch_status, start_mouse_watch, stop_mouse_watch, mouse_watch_status, get_tray_setting, set_tray_setting])
+        .invoke_handler(tauri::generate_handler![run_cli, start_audio, stop_audio, audio_status, start_watch, stop_watch, watch_status, start_mouse_watch, stop_mouse_watch, mouse_watch_status, get_tray_setting, set_tray_setting, app_version, check_update, install_update])
         .run(tauri::generate_context!()).expect("erro ao iniciar Logi Hub");
 }

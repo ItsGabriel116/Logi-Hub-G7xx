@@ -166,3 +166,13 @@ pre[hidden]{display:none}
 .button-row select,.button-row input{width:100%;min-width:0}
 .key-record{background:#1b1f28;border:1px solid var(--blue);border-radius:9px;padding:9px 12px;font-size:13.5px;outline:none}
 @media(max-width:760px){.button-row{grid-template-columns:1fr}}
+
+/* atualização */
+.update-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#16253a;border:1px solid #2a4363;border-radius:12px;padding:11px 16px;margin-bottom:14px;font-size:13px}
+.update-banner[hidden],.modal[hidden]{display:none}
+.modal{position:fixed;inset:0;background:rgba(5,7,10,.72);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal-box{background:var(--card);border:1px solid var(--line2);border-radius:14px;padding:22px 24px;width:min(520px,100%);max-height:86vh;overflow:auto}
+.modal-box h3{margin-bottom:8px}
+.modal-box pre{white-space:pre-wrap;word-break:break-word;background:#0e1116;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:12px/1.6 inherit;color:#aeb8c8;max-height:200px;overflow:auto;margin:10px 0}
+.modal-box pre:empty{display:none}
+#update-error{color:#ff8b8b}

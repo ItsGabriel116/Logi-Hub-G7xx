@@ -1,9 +1,9 @@
 //! Avisos do Windows (toast) como os do G HUB: "DPI do dispositivo definido em 20000".
 //!
-//! Sem dependências extras: um PowerShell 5.1 fica aberto lendo linhas `título<TAB>texto`
-//! da entrada padrão e mostra cada uma como toast. O app aparece como "Logi Hub"
-//! (o nome é registrado em HKCU\Software\Classes\AppUserModelId). Fora do Windows o aviso
-//! só é escrito no terminal.
+//! No Windows o aviso sai pela API nativa de notificações (WinRT), sem abrir outro processo. O app aparece
+//! como "Logi Hub" (o nome é registrado em HKCU\Software\Classes\AppUserModelId). Se a chamada nativa
+//! falhar, um PowerShell 5.1 fica aberto lendo linhas `título<TAB>texto` e mostra cada uma como toast
+//! (o jeito antigo, mantido como reserva). Fora do Windows o aviso só é escrito no terminal.
 
 use std::io::Write;
 use std::process::{Child, ChildStdin};
@@ -81,14 +81,48 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {{
     )
 }
 
+/// Registra o nome "Logi Hub" para os avisos (HKCU\Software\Classes\AppUserModelId\LogiHub).
+#[cfg(windows)]
+fn register_app_id() {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(format!(r"Software\Classes\AppUserModelId\{APP_ID}")) {
+        let _ = key.set_value("DisplayName", &APP_NAME);
+        let _ = key.set_value("ShowInSettings", &1u32);
+    }
+}
+
+/// Mostra um aviso pela API nativa do Windows.
+#[cfg(windows)]
+fn show_native(title: &str, body: &str) -> windows::core::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+
+    // Já inicializado em outro modo nesta thread não é problema: o WinRT segue funcionando.
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    let xml = XmlDocument::new()?;
+    xml.LoadXml(&HSTRING::from(format!(
+        r#"<toast><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual></toast>"#,
+        xml_escape(title),
+        xml_escape(body)
+    )))?;
+    let toast = ToastNotification::CreateToastNotification(&xml)?;
+    toast.SetTag(&HSTRING::from("dpi"))?;
+    toast.SetGroup(&HSTRING::from("g7xx"))?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)
+}
+
 pub struct Notifier {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
+    /// `None`: ainda não tentou a API nativa; `Some(false)`: falhou (usa o PowerShell); `Some(true)`: funciona.
+    native: Option<bool>,
 }
 
 impl Notifier {
     pub fn new() -> Self {
-        Notifier { child: None, stdin: None }
+        Notifier { child: None, stdin: None, native: None }
     }
 
     #[cfg(windows)]
@@ -118,8 +152,21 @@ impl Notifier {
         false
     }
 
-    /// Mostra um aviso. Se o PowerShell morreu, reinicia uma vez.
+    /// Mostra um aviso. Tenta a API nativa; se ela falhar, usa o PowerShell (e o reinicia uma vez se morrer).
     pub fn show(&mut self, title: &str, body: &str) {
+        #[cfg(windows)]
+        if self.native != Some(false) {
+            if self.native.is_none() {
+                register_app_id();
+            }
+            match show_native(title, body) {
+                Ok(()) => {
+                    self.native = Some(true);
+                    return;
+                }
+                Err(_) => self.native = Some(false),
+            }
+        }
         let line = format!("{}\t{}\n", xml_escape(title), xml_escape(body));
         for _ in 0..2 {
             if self.stdin.is_none() && !self.start() {
@@ -140,6 +187,10 @@ impl Notifier {
 
     /// Fecha a entrada e espera o PowerShell terminar de mostrar (uso em comandos de uma vez só).
     pub fn finish(mut self) {
+        if self.native == Some(true) {
+            // Dá um instante para o Windows exibir o aviso antes de o processo (de uma vez só) terminar.
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
         self.stdin = None;
         if let Some(mut c) = self.child.take() {
             let _ = c.wait();
