@@ -381,6 +381,8 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     .map_err(|e| format!("A atualização falhou: {e}"))??;
     Command::new(&done.relaunch)
         .arg("--updated")
+        .arg("--wait-pid")
+        .arg(std::process::id().to_string())
         .spawn()
         .map_err(|e| format!("Atualizado para {}, mas não foi possível reabrir o programa: {e}. Abra-o manualmente.", done.version))?;
     app.exit(0);
@@ -402,7 +404,17 @@ fn after_start() {
 }
 
 fn main() {
-    tauri::Builder::default().manage(AudioProcess::default()).manage(WatchProcess::default()).manage(MouseWatchProcess::default())
+    // Depois de uma atualização, o programa novo espera o antigo fechar: com instância única, os dois não
+    // poderiam coexistir, e o novo desistiria ao achar o antigo ainda aberto.
+    if let Some(pid) = std::env::args().skip_while(|a| a != "--wait-pid").nth(1).and_then(|p| p.parse::<u32>().ok()) {
+        logihub::winsys::process::wait_exit(pid, 15_000);
+    }
+
+    tauri::Builder::default()
+        // Uma janela só: abrir o Logi Hub de novo traz a janela que já existe para a frente (inclusive da bandeja).
+        // Este plugin precisa ser o primeiro a ser registrado.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .manage(AudioProcess::default()).manage(WatchProcess::default()).manage(MouseWatchProcess::default())
         .manage(TraySetting(AtomicBool::new(load_tray_setting())))
         .setup(|app| {
             after_start();

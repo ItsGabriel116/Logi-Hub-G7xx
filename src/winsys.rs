@@ -127,6 +127,29 @@ pub mod process {
         Ok(())
     }
 
+    /// Espera até `timeout_ms` o processo `pid` terminar. `true` se ele já terminou (ou não existe).
+    #[cfg(windows)]
+    pub fn wait_exit(pid: u32, timeout_ms: u32) -> bool {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        // SAFETY: o handle é fechado antes de sair.
+        unsafe {
+            let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+            if handle.is_null() {
+                return true; // já não existe
+            }
+            let waited = WaitForSingleObject(handle, timeout_ms);
+            CloseHandle(handle);
+            waited == 0 // WAIT_OBJECT_0
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn wait_exit(_pid: u32, _timeout_ms: u32) -> bool {
+        true
+    }
+
     #[cfg(not(windows))]
     pub fn image_name(_pid: u32) -> Option<String> {
         None
