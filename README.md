@@ -76,6 +76,15 @@ src/hidpp.rs, g733.rs, mouse.rs, eq.rs, lights.rs, bluevoice/...   protocolo e d
 desktop/src-tauri/      app Tauri (usa a biblioteca); desktop/ui/ é a interface em HTML/CSS/JS
 ```
 
+## Versões e releases
+
+Cada pull request mergeado na `main` publica uma versão nova na aba **Releases** (workflow *Release Logi Hub*,
+também disponível em Actions > Run workflow). A numeração é `X.Y.Z` e sobe assim: o último número vai de 0 a 9;
+ao passar de 9 ele volta a 0 e sobe o anterior (`1.3.9` → `1.4.0`, nunca `1.3.10`; `1.9.9` → `2.0.0`).
+A primeira versão é a `1.0.0`. O workflow grava a versão em `Cargo.toml` e `Cargo.lock`, compila, cria a tag `vX.Y.Z`
+e anexa o `.zip` (com `logihub.exe` e `logihub-desktop.exe`) e o `.sha256`. Mudanças só em documentação não geram versão.
+A conta da versão está em `.github/scripts/version.py` (testes: `python -m unittest discover -s .github/scripts`).
+
 ## Uso
 
 ```

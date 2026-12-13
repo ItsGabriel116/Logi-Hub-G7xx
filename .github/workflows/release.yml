@@ -1,16 +1,30 @@
 name: Release Logi Hub
 
-# Publica uma versão: crie e envie uma tag, por exemplo
-#   git tag v0.1.0 && git push origin v0.1.0
+# Publica uma versão nova na aba Releases a cada push na main (ou seja, a cada pull request mergeado),
+# e também sob demanda (Actions > Release Logi Hub > Run workflow, rodando a partir da main).
+#
+# Versão: a maior tag vX.Y.Z existente, com +1 no último número. Cada casa vai de 0 a 9 e então volta a 0,
+# subindo a anterior (1.3.9 -> 1.4.0, nunca 1.3.10; 1.9.9 -> 2.0.0). A primeira versão é a 1.0.0.
+# A conta está em .github/scripts/version.py. O workflow grava a versão em Cargo.toml e Cargo.lock,
+# compila, commita essa mudança na main (com [skip ci]) e cria a tag e o release.
+# Mudanças só em documentação (*.md, LICENSE, NOTICE, .gitignore) não geram versão.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths-ignore: ['**/*.md', 'LICENSE', 'NOTICE', '.gitignore']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+# Um release por vez: dois merges seguidos não disputam a mesma versão.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     env:
       # Opcional: certificado de assinatura de código (.pfx em base64) e senha, como secrets do repositório.
@@ -18,6 +32,26 @@ jobs:
       WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # precisa de todas as tags para calcular a versão
+
+      - name: Test the version rules
+        shell: pwsh
+        run: |
+          python -m unittest discover -s .github/scripts -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { throw "Os testes da regra de versão falharam" }
+
+      - name: Calculate the next version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (python .github/scripts/version.py next).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: '$version'" }
+          python .github/scripts/version.py apply $version
+          if ($LASTEXITCODE -ne 0) { throw "Não foi possível gravar a versão $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Versão deste release: $version"
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build CLI
@@ -53,7 +87,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $name = "logi-hub-${{ github.ref_name }}-windows-x64"
+          $name = "logi-hub-v${{ steps.version.outputs.version }}-windows-x64"
           New-Item -ItemType Directory -Force $name | Out-Null
           Copy-Item target/release/logihub.exe $name
           Copy-Item target/release/logihub-desktop.exe $name
@@ -64,10 +98,25 @@ jobs:
           Compress-Archive -Path $name -DestinationPath "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File "$name.zip.sha256" -Encoding ascii
 
-      - name: Create GitHub Release
+      - name: Commit the version, tag and publish the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $name = "logi-hub-${{ github.ref_name }}-windows-x64"
-          gh release create "${{ github.ref_name }}" "$name.zip" "$name.zip.sha256" --title "Logi Hub ${{ github.ref_name }}" --generate-notes
+          $version = "${{ steps.version.outputs.version }}"
+          $name = "logi-hub-v$version-windows-x64"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Versão $version [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw "Falha ao commitar a versão" }
+          }
+          git pull --rebase origin main
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao atualizar a main antes do push" }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao enviar a versão para a main" }
+          $sha = (git rev-parse HEAD).Trim()
+          gh release create "v$version" "$name.zip" "$name.zip.sha256" --target $sha --title "Logi Hub v$version" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o release v$version" }
