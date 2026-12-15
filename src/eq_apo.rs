@@ -66,7 +66,16 @@ pub fn open_device_selector() -> io::Result<()> {
         .find(|p| p.exists())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "seletor não encontrado"))?;
     // "start" permite o pedido de elevação (UAC).
-    command("cmd").args(["/C", "start", ""]).arg(exe).spawn().map(|_| ())
+    // As ferramentas do APO são Qt: precisam rodar a partir da própria pasta e sem
+    // variáveis QT_* deixadas por outros programas, senão não acham o plugin de janela.
+    command("cmd")
+        .args(["/C", "start", ""])
+        .arg(exe)
+        .current_dir(&dir)
+        .env_remove("QT_PLUGIN_PATH")
+        .env_remove("QT_QPA_PLATFORM_PLUGIN_PATH")
+        .spawn()
+        .map(|_| ())
 }
 
 /// Ganho (dB) de um filtro de pico (RBJ) na frequência `f`, a 48 kHz.
