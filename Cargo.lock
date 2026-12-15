@@ -2049,7 +2049,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logihub"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "cpal",
  "embed-resource 2.5.2",
@@ -2066,7 +2066,7 @@ dependencies = [
 
 [[package]]
 name = "logihub-desktop"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "logihub",
  "serde_json",
