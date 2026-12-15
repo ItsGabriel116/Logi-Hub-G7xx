@@ -8,6 +8,7 @@
 pub mod bluevoice;
 pub mod cli;
 pub mod eq;
+pub mod eq_apo;
 pub mod g733;
 pub mod hidpp;
 pub mod hub;

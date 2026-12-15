@@ -331,11 +331,13 @@ function drawEqBands() {
 }
 async function loadEq(redraw = true) {
   try {
-    const { preset, bands, gains } = parseEq(await cli(["eq"]));
-    if (!bands.length) throw new Error("Não consegui ler o equalizador do headset.");
+    const text = await cli(["eq"]);
+    const { preset, bands, gains } = parseEq(text);
+    if (!bands.length) throw new Error("Não consegui ler o equalizador.");
     eqBands = bands; eqGains = gains;
     $("#eq-state").textContent = preset || "Personalizado";
-    $("#eq-desc").textContent = gains.every(g => g === 0) ? "O som chega ao headset sem alterações." : "Curva aplicada diretamente no headset.";
+    $("#eq-desc").textContent = text.includes("não instalado") ? "Equalizer APO não instalado. Clique em Configurar para instalar."
+      : gains.every(g => g === 0) ? "O som chega ao headset sem alterações." : "Curva aplicada pelo Equalizer APO.";
     if (redraw) drawEqBands();
     $$("#eq-presets button").forEach(b => b.classList.toggle("sel", b.dataset.name === preset));
   } catch (e) {
@@ -364,6 +366,9 @@ async function loadEqPresets() {
     $$("#eq-presets button").forEach(b => b.classList.toggle("sel", b.dataset.name === $("#eq-state").textContent));
   } catch (e) { console.warn(e); }
 }
+$("#eq-setup").onclick = async () => {
+  try { toast((await cli(["eq", "install"])).trim()); } catch (e) { toast(String(e)); }
+};
 $("#eq-flat").onclick = async () => {
   try { await cli(["eq", "flat"]); toast("Equalizador zerado"); loadEq(); } catch (e) { toast(String(e)); }
 };

@@ -118,7 +118,7 @@ do SmartScreen; os EV removem na hora.
 logihub status | info | battery
 logihub lights [off | static <cor> | breathe <cor> | cycle] [--zone logo|faixas|todas] [--brightness 0-100] [--period ms] [--temp]
 logihub sidetone [0-100]
-logihub eq [presets | preset <nome> | set g1,g2,... | flat]
+logihub eq [presets | preset <nome> | set g1,g2,... | flat | install]
 logihub autooff [minutos]
 logihub raw <feature> <fn> [bytes...]     (avançado: envia HID++ cru ao fone)
 ```
@@ -221,6 +221,8 @@ O Blue VO!CE usa a DLL `logi_audio_dts_studio_capture_apo.dll`, que **não faz p
 
 Executáveis sem assinatura podem acionar o SmartScreen e alguns antivírus. O workflow de release assina `logihub.exe` e `logihub-desktop.exe` automaticamente se o repositório tiver os secrets `WINDOWS_CERT_BASE64` (o `.pfx` em base64) e `WINDOWS_CERT_PASSWORD`; sem eles, a assinatura é pulada.
 
-## Equalizador recusando a gravação
+## Equalizador
 
-Se `logihub eq preset ...` falhar com `InvalidArgument`, rode `logihub eq diagnose` e guarde o resultado: ele mostra o `getInfo` bruto e quais modos de gravação o headset aceita ou recusa (regrava os ganhos atuais, então o som não muda).
+O EQ usa o [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). Rode `logihub eq install` (ou use o botão na tela do Equalizador), instale, marque o G733 em **Reprodução** e reinicie o PC. O Logi Hub grava `logihub-eq.txt` na pasta `config` do APO e acrescenta um `Include` no `config.txt` (com cópia em `config.txt.logihub.bak`).
+
+`logihub eq diagnose` continua testando o EQ interno do headset.

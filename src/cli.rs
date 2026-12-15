@@ -33,6 +33,7 @@ USO
   logihub eq preset <nome>        aplica preset (um trecho basta: \"graves\")
   logihub eq set <g1,g2,...>      ganhos em dB, um por banda
   logihub eq flat                 zera tudo
+  logihub eq install              instala/configura o Equalizer APO (usado pelo EQ)
   logihub autooff [minutos]       lê ou define o auto-desligar (0 = nunca)
 
   logihub raw <feature> <fn> [bytes...]
@@ -191,6 +192,8 @@ pub fn run(args: Vec<String>) -> i32 {
         }
         // O monitor não exige que o headset esteja conectado para iniciar.
         "voice" | "voz" => return crate::voice::run(rest),
+        // O EQ é feito pelo Equalizer APO: não precisa do headset conectado.
+        "eq" if !is_eq_diagnose(rest) => return finish(eq(&Args::parse(rest))),
         "watch" | "vigiar" => return crate::watch::run(rest),
         "mouse" | "g703" => return crate::mouse_cli::run(rest),
         "background" | "segundo-plano" => return crate::hub::run(rest),
@@ -213,7 +216,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "battery" | "bateria" => battery,
         "lights" | "luzes" | "luz" => lights,
         "sidetone" => sidetone,
-        "eq" => eq,
+        "eq" => eq_diagnose,
         "autooff" | "auto-off" => auto_off,
         "raw" => raw,
         "swcontrol-test" => sw_control_test,
@@ -356,7 +359,8 @@ fn status(h: &Headset, _: &Args) -> Result<()> {
             .collect();
         row("Luzes", parts.join("  ·  "));
     }
-    if let Ok(gains) = h.eq() {
+    if let crate::eq_apo::Status::Ready(dir) = crate::eq_apo::detect() {
+        let gains = crate::eq_apo::read_gains(&dir);
         row("Equalizador", format!("{}  {:?}", preset_name(&gains), gains));
     }
     if let Ok(v) = h.sidetone() {
@@ -501,29 +505,56 @@ fn sidetone(h: &Headset, a: &Args) -> Result<()> {
     Ok(())
 }
 
-fn eq(h: &Headset, a: &Args) -> Result<()> {
-    let info = h.eq_info()?;
+fn is_eq_diagnose(rest: &[String]) -> bool {
+    rest.first().is_some_and(|s| matches!(s.to_lowercase().as_str(), "diagnose" | "diagnostico" | "diagnóstico"))
+}
+
+/// Faixa de ganho aceita, em dB.
+const EQ_RANGE: i32 = 12;
+
+fn eq(a: &Args) -> Result<()> {
+    use crate::eq_apo::{self, Status, BANDS_HZ};
+    let bands: Vec<i32> = BANDS_HZ.iter().map(|&hz| hz as i32).collect();
+    let status = eq_apo::detect();
     let sub = a.pos.first().map(|s| s.to_lowercase()).unwrap_or_default();
     let gains: Vec<i32> = match sub.as_str() {
         "" => {
-            print_eq(&info.bands, &h.eq()?);
+            let gains = match &status {
+                Status::Ready(dir) => eq_apo::read_gains(dir),
+                Status::NotInstalled => [0; 10],
+            };
+            print_eq(&bands, &gains);
+            let apo = if matches!(status, Status::Ready(_)) { "instalado" } else { "não instalado" };
+            crate::outln!("Equalizer APO: {apo}");
             return Ok(());
         }
         "presets" => {
             for p in EQ_PRESETS.iter() {
-                crate::outln!("  {:<20} {:?}", p.name, p.gains(info.bands.len()));
+                crate::outln!("  {:<20} {:?}", p.name, p.gains(bands.len()));
             }
             return Ok(());
         }
-        "diagnose" | "diagnostico" | "diagnóstico" => return eq_diagnose(h, &info),
-        "flat" | "reset" | "plano" => vec![0; info.bands.len()],
+        "install" | "instalar" | "setup" => {
+            match status {
+                Status::Ready(_) => {
+                    eq_apo::open_device_selector().map_err(|e| Error::msg(e.to_string()))?;
+                    crate::outln!("Marque o G733 em Reprodução e reinicie o PC se for pedido.");
+                }
+                Status::NotInstalled => {
+                    eq_apo::open_download_page().map_err(|e| Error::msg(e.to_string()))?;
+                    crate::outln!("Baixe e instale o Equalizer APO, marque o G733 em Reprodução e reinicie o PC.");
+                }
+            }
+            return Ok(());
+        }
+        "flat" | "reset" | "plano" => vec![0; bands.len()],
         "preset" => {
             let name = a.pos[1..].join(" ");
             if name.is_empty() {
                 return Err(Error::msg("informe o preset (logihub eq presets)"));
             }
             match find_preset(&name) {
-                Some(p) => p.gains(info.bands.len()),
+                Some(p) => p.gains(bands.len()),
                 None => return Err(Error::msg(format!("o preset {name:?} não existe (logihub eq presets)"))),
             }
         }
@@ -533,31 +564,37 @@ fn eq(h: &Headset, a: &Args) -> Result<()> {
             for f in raw.split([',', ' ']).filter(|s| !s.is_empty()) {
                 gains.push(f.parse::<i32>().map_err(|_| Error::msg(format!("ganho inválido {f:?}")))?);
             }
-            if gains.len() != info.bands.len() {
+            if gains.len() != bands.len() {
                 return Err(Error::msg(format!(
                     "são necessários {} ganhos (um por banda), recebeu {}",
-                    info.bands.len(),
+                    bands.len(),
                     gains.len()
                 )));
             }
-            if let Some(g) = gains.iter().find(|g| **g < info.min || **g > info.max) {
-                return Err(Error::msg(format!("ganho {g} fora de {:+}..{:+} dB", info.min, info.max)));
+            if let Some(g) = gains.iter().find(|g| g.abs() > EQ_RANGE) {
+                return Err(Error::msg(format!("ganho {g} fora de -{EQ_RANGE}..+{EQ_RANGE} dB")));
             }
             gains
         }
         other => return Err(Error::msg(format!("subcomando de eq desconhecido {other:?}"))),
     };
-    if let Err(e) = h.set_eq(&gains) {
-        crate::errln!("dica: rode \"logihub eq diagnose\" e guarde o resultado para investigar a recusa do equalizador");
-        return Err(e);
-    }
-    print_eq(&info.bands, &gains);
+    let Status::Ready(dir) = status else {
+        eq_apo::open_download_page().map_err(|e| Error::msg(e.to_string()))?;
+        return Err(Error::msg(
+            "o Equalizer APO não está instalado. Abri a página de download: instale, marque o G733 \
+             em Reprodução, reinicie o PC e tente de novo",
+        ));
+    };
+    let values: [f64; 10] = std::array::from_fn(|i| f64::from(gains[i]));
+    eq_apo::apply(&dir, &values).map_err(|e| Error::msg(format!("não consegui gravar o EQ em {}: {e}", dir.display())))?;
+    print_eq(&bands, &gains);
     Ok(())
 }
 
 /// Regrava o EQ atual com cada modo de gravação e mostra o que o headset aceita ou recusa.
 /// Como os ganhos regravados são os que já estão no headset, o som não muda.
-fn eq_diagnose(h: &Headset, info: &crate::eq::EqInfo) -> Result<()> {
+fn eq_diagnose(h: &Headset, _: &Args) -> Result<()> {
+    let info = h.eq_info()?;
     let raw = h.raw(FEAT_EQ, 0, &[])?;
     let text: Vec<String> = raw.iter().map(|b| format!("{b:02x}")).collect();
     crate::outln!("getInfo (bruto): {}", text.join(" "));
